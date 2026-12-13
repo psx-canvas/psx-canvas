@@ -260,6 +260,24 @@ kbd { color: var(--muted); font: inherit; }
 .import-option-label { font-weight: 600; font-size: 14px; }
 .import-option-desc { color: var(--muted); font-size: 12px; }
 
+/* Replace image: a button that is also a drop target */
+.replace-image {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%; padding: 10px 8px;
+  border: 1px dashed var(--muted); border-radius: 6px;
+}
+.replace-image > * { pointer-events: none; }
+.replace-image-label { font-weight: 600; font-size: 12px; }
+.replace-image { transition: background-color .12s, border-color .12s; }
+.replace-image:hover:not(:disabled) {
+  border-color: var(--select); background: color-mix(in srgb, var(--select) 15%, var(--panel-hi));
+}
+/* While files are dragged over the page, lift the target above the import overlay so it stays visible. */
+.app:has(.drop-overlay) .replace-image { position: relative; z-index: 31; border: 2px dashed var(--select); }
+.replace-image.over,
+.replace-image.over:hover:not(:disabled) {
+  border: 2px solid var(--select); background: color-mix(in srgb, var(--select) 30%, var(--panel-hi));
+}
+
 /* Layer properties panel */
 .props {
   flex: none; width: 264px; display: flex; flex-direction: column; font-size: 11px;

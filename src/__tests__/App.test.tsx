@@ -1,4 +1,4 @@
-import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
@@ -30,14 +30,14 @@ async function menu(name: string, item: RegExp | string) {
 
 /** Imports files through the hidden file input behind Insert → Image… */
 async function insertImages(...files: File[]) {
-  const input = document.querySelector('input[type=file][accept="image/*"]') as HTMLInputElement
+  const input = document.querySelector('input[type=file][multiple][accept="image/*"]') as HTMLInputElement
   await act(async () => {
     fireEvent.change(input, { target: { files } })
   })
 }
 
 async function insertUV(...files: File[]) {
-  const input = document.querySelector('input[type=file][accept*=".svg"]') as HTMLInputElement
+  const input = document.querySelector('input[type=file][multiple][accept*=".svg"]') as HTMLInputElement
   await act(async () => {
     fireEvent.change(input, { target: { files } })
   })
@@ -607,7 +607,7 @@ describe('Focus selected layer', () => {
     try {
       render(<App />)
       await act(async () => {
-        fireEvent.change(document.querySelector('input[type=file][accept="image/*"]')!, { target: { files: [PNG()] } })
+        fireEvent.change(document.querySelector('input[type=file][multiple][accept="image/*"]')!, { target: { files: [PNG()] } })
       })
       await vi.waitFor(() => expect(layerRows()).toEqual(['brick']))
       const before = document.querySelector('.zoom')!.textContent
@@ -1978,10 +1978,7 @@ describe('Crop mode', () => {
     await waitFor(() => expect(layerRows()).toEqual(['pic']))
   }
 
-  it('there is no Image section, and Crop cannot be added to a UV layout', async () => {
-    await withImage()
-    expect(screen.queryByLabelText('Image')).toBeNull()
-    cleanup()
+  it('Crop cannot be added to a UV layout', async () => {
     render(<App />)
     await insertUV(PNG('uv.png'))
     await waitFor(() => expect(layerRows()).toEqual(['uv']))
@@ -2164,5 +2161,99 @@ describe('page zoom', () => {
     render(<App />)
     const pinch = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 4 })
     expect(document.querySelector('.sidebar')!.dispatchEvent(pinch)).toBe(false)
+  })
+})
+
+describe('Replace image', () => {
+  const picker = () => screen.getByTestId('replace-image-input') as HTMLInputElement
+  const button = () => screen.getByRole('button', { name: /Replace image|Drop to replace/ })
+  const field = (label: string) => screen.getByText(label, { selector: '.props label *' }).closest('label')!.querySelector('input')!
+
+  /** The size of the bitmap last painted into a 32×16 layer box. */
+  function paintedSource() {
+    const draw = vi.spyOn(CanvasRenderingContext2D.prototype, 'drawImage')
+    return () => {
+      const call = draw.mock.calls.findLast((c) => (c as unknown[])[3] === 32 && (c as unknown[])[4] === 16)
+      const source = call?.[0] as HTMLCanvasElement
+      return [source.width, source.height]
+    }
+  }
+
+  const nextBitmap = (w: number, h: number) => vi.stubGlobal('createImageBitmap', async () => fakeBitmap(w, h))
+
+  async function pick(file: File) {
+    await act(async () => {
+      fireEvent.change(picker(), { target: { files: [file] } })
+    })
+  }
+
+  it('swaps the picture and keeps the name, box, flip and effects; undo restores it', async () => {
+    const painted = paintedSource()
+    render(<App />)
+    await insertImages(PNG('brick.png'))
+    await waitFor(() => expect(layerRows()).toEqual(['brick']))
+    await userEvent.click(screen.getByTitle('Mirror horizontally'))
+    const before = [field('X').value, field('Y').value, field('W').value, field('H').value]
+    expect(painted()).toEqual([32, 16])
+
+    nextBitmap(8, 8)
+    await pick(PNG('stone.png'))
+    await waitFor(() => expect(painted()).toEqual([8, 8]))
+    expect(layerRows()).toEqual(['brick'])
+    expect([field('X').value, field('Y').value, field('W').value, field('H').value]).toEqual(before)
+    expect(screen.getByTitle('Mirror horizontally')).toHaveAttribute('aria-pressed', 'true')
+
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(painted()).toEqual([32, 16]))
+    expect(screen.getByTitle('Mirror horizontally')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('works on a locked UV layer, which stays locked', async () => {
+    const draw = vi.spyOn(CanvasRenderingContext2D.prototype, 'drawImage')
+    nextBitmap(512, 256)
+    render(<App />)
+    await insertUV(PNG('map.png'))
+    await waitFor(() => expect(layerRows()).toEqual(['map']))
+    await userEvent.click(screen.getByText('map', { selector: '.sidebar *' }))
+    draw.mockClear()
+
+    nextBitmap(64, 64)
+    await pick(PNG('other.png'))
+    // Fitted to the texture like an import, then drawn into the old 512×256 box.
+    await waitFor(() => expect(draw.mock.calls.some((c) => (c[0] as HTMLCanvasElement).width === 512 && (c as unknown[])[4] === 256)).toBe(true))
+    expect(screen.getByRole('button', { name: 'Unlock layer' })).toBeInTheDocument()
+  })
+
+  it('a file dropped on the button replaces the image instead of opening the import dialog', async () => {
+    const painted = paintedSource()
+    render(<App />)
+    await insertImages(PNG('brick.png'))
+    await waitFor(() => expect(layerRows()).toEqual(['brick']))
+    const dataTransfer = { types: ['Files'], files: [PNG('stone.png')] }
+
+    fireEvent.dragEnter(viewport(), { dataTransfer })
+    expect(screen.getByText('Drop files to import')).toBeInTheDocument()
+    fireEvent.dragEnter(button(), { dataTransfer })
+    fireEvent.dragLeave(viewport(), { dataTransfer })
+    expect(screen.queryByText('Drop files to import')).toBeNull()
+    expect(button()).toHaveTextContent('Drop to replace')
+
+    nextBitmap(8, 8)
+    await act(async () => {
+      fireEvent.drop(button(), { dataTransfer })
+    })
+    await waitFor(() => expect(painted()).toEqual([8, 8]))
+    expect(screen.queryByText('Select import action')).toBeNull()
+    expect(layerRows()).toEqual(['brick'])
+    expect(button()).toHaveTextContent('Replace image')
+  })
+
+  it('reports a file that cannot be loaded and leaves the layer alone', async () => {
+    render(<App />)
+    await insertImages(PNG('brick.png'))
+    await waitFor(() => expect(layerRows()).toEqual(['brick']))
+    await pick(makeFile('notes.txt', 'text/plain'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't load "notes\.txt"/)
+    expect(layerRows()).toEqual(['brick'])
   })
 })

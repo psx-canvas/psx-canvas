@@ -967,6 +967,24 @@ export default function App() {
     if (failures.length) setError(`Couldn't load ${failures.join('; ')}`)
   }
 
+  /** Swaps an image or UV layer's picture; its box, effects and other settings stay as they are. */
+  const replaceImage = async (layerId: number, file: File) => {
+    const { id, width, height, layers } = project
+    const kind = layers.find((l) => l.id === layerId)?.kind
+    if (!kind) return
+    try {
+      const { canvas } = await (kind === 'uv' ? loadUVLayer : loadImageLayer)(file, width, height)
+      // Ignore the result if the layer (or the whole project) went away while it loaded.
+      commit((p) =>
+        p.id === id && p.layers.some((l) => l.id === layerId)
+          ? { ...p, layers: p.layers.map((l) => (l.id === layerId ? { ...l, canvas } : l)) }
+          : p,
+      )
+    } catch (e) {
+      setError(`Couldn't load "${file.name}": ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
   const pickFiles = (load: typeof loadUVLayer, select: boolean) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = [...(e.target.files ?? [])]
     e.target.value = '' // allow re-selecting the same file
@@ -1081,7 +1099,7 @@ export default function App() {
         {hasSelection && <PropertiesPanel layers={selectedLayers} linked={keepProportions} onLinkedChange={setKeepProportions}
             onPreview={previewSelected} onBorderEdit={hideOutlineBriefly} onFillPickerOpen={setGradientEditing} cropping={!!cropEdit} onCrop={() => { endDistort(true); if (cropEdit) endCrop(true); else startCrop() }} onAddCrop={() => { endDistort(true); addCrop() }} skewing={!!skewEdit} onSkew={() => { endDistort(true); if (skewEdit) endSkew(true); else startSkew() }} onAddSkew={() => { endDistort(true); addSkew() }} distorting={!!distortEdit} onDistort={() => { endCrop(true); endSkew(true); if (distortEdit) endDistort(true); else startDistort() }} onAddDistort={() => { endCrop(true); endSkew(true); addDistort() }}
             onGestureStart={onDragStart}
-            onGestureEnd={onDragEnd} onChange={updateSelected} />}
+            onGestureEnd={onDragEnd} onChange={updateSelected} onReplaceImage={(id, file) => void replaceImage(id, file)} />}
       </div>
       <input ref={uvInput} type="file" accept={UV_ACCEPT} multiple hidden onChange={pickFiles(loadUVLayer, false)} />
       <input

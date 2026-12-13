@@ -353,11 +353,6 @@ describe('PropertiesPanel crop effect', () => {
   const base = { linked: false, onLinkedChange: vi.fn(), onChange: vi.fn(), onPreview: vi.fn(), onGestureStart: vi.fn(), onGestureEnd: vi.fn() }
   const openMenu = () => userEvent.click(screen.getByRole('button', { name: 'Add effect' }))
 
-  it('there is no Image section', () => {
-    render(<PropertiesPanel layers={[makeLayer()]} {...base} />)
-    expect(screen.queryByLabelText('Image')).toBeNull()
-  })
-
   it('Crop is added from the menu for a single image, which starts crop mode', async () => {
     const onAddCrop = vi.fn()
     render(<PropertiesPanel layers={[makeLayer()]} {...base} onAddCrop={onAddCrop} />)
@@ -412,5 +407,39 @@ describe('PropertiesPanel with a cropped layer', () => {
     await userEvent.clear(field('W'))
     await userEvent.type(field('W'), '100{Enter}')
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ w: 200, h: 50 }))
+  })
+})
+
+describe('PropertiesPanel: Image section', () => {
+  const props = { linked: false, onLinkedChange: vi.fn(), onChange: vi.fn(), onPreview: vi.fn(), onGestureStart: vi.fn(), onGestureEnd: vi.fn() }
+  const section = () => screen.queryByRole('region', { name: 'Image' })
+
+  it('sits just above Effects on image and UV layers, offering the types each accepts', () => {
+    for (const [kind, accept] of [['image', 'image/*'], ['uv', '.png,.svg,image/png,image/svg+xml']] as const) {
+      render(<PropertiesPanel layers={[makeLayer({ kind })]} {...props} />)
+      expect(section()!.nextElementSibling).toHaveAccessibleName('Effects')
+      expect(screen.getByTestId('replace-image-input')).toHaveAttribute('accept', accept)
+      expect(screen.getByRole('button', { name: 'Replace image' })).toHaveAttribute('title', expect.stringContaining('drop a file'))
+      cleanup()
+    }
+  })
+
+  it('is absent for other layer kinds and for multiple layers', () => {
+    for (const layers of [[makeLayer({ kind: 'drawing' })], [makeShapeLayer('rectangle', 0, 0, 10, 10)], [makeLayer(), makeLayer()]]) {
+      render(<PropertiesPanel layers={layers} {...props} />)
+      expect(section()).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('reports the picked or dropped file for the selected layer', async () => {
+    const layer = makeLayer()
+    const onReplaceImage = vi.fn()
+    render(<PropertiesPanel layers={[layer]} {...props} onReplaceImage={onReplaceImage} />)
+    const a = new File(['a'], 'a.png', { type: 'image/png' })
+    const b = new File(['b'], 'b.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByTestId('replace-image-input'), a)
+    fireEvent.drop(screen.getByRole('button', { name: /Replace image/ }), { dataTransfer: { types: ['Files'], files: [b] } })
+    expect(onReplaceImage.mock.calls).toEqual([[layer.id, a], [layer.id, b]])
   })
 })

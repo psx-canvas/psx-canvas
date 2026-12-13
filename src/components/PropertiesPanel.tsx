@@ -2,6 +2,7 @@ import { IconFlipHorizontal, IconFlipVertical, IconLock, IconLockOpen } from '@t
 import { cropBox, dominantLayerColor, fromCropBox, isLine, type Layer, type LayerPatch } from '../lib/layers'
 import { MIXED, commonValue, type Mixed } from '../lib/selection'
 import { EffectsSection, type EffectsEdit } from './EffectsSection'
+import { ImageSection } from './ImageSection'
 import { NumberField } from './NumberField'
 import { PropertySection } from './PropertySection'
 import { ShapeSection } from './ShapeSection'
@@ -9,6 +10,7 @@ import { SliderField } from './SliderField'
 import { TextSection } from './TextSection'
 import { lineAngle, lineAnglePatch, type ShapeData } from '../lib/shapes'
 import { withTextProps, type TextData } from '../lib/textLayer'
+import { IMAGE_ACCEPT, UV_ACCEPT } from '../lib/uvLoader'
 
 /** The layer fields that change when text settings do. */
 const textPatch = (layer: Layer, patch: Partial<TextData>): Partial<Layer> => {
@@ -49,9 +51,11 @@ interface Props {
   distorting?: boolean
   /** Adding the distort effect: also starts distort mode. */
   onAddDistort?: () => void
+  /** A new file was chosen (or dropped) for the selected image or UV layer's picture. */
+  onReplaceImage?: (id: number, file: File) => void
 }
 
-export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, onFillPickerOpen, cropping = false, onCrop, onAddCrop, onSkew, skewing = false, onAddSkew, onDistort, distorting = false, onAddDistort }: Props) {
+export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, onFillPickerOpen, cropping = false, onCrop, onAddCrop, onSkew, skewing = false, onAddSkew, onDistort, distorting = false, onAddDistort, onReplaceImage }: Props) {
   const layer = layers[0]
   // Text settings only touch the text layers in the selection.
   const textPatchFor = (patch: Partial<TextData>): LayerPatch => (l) => (l.text ? textPatch(l, patch) : null)
@@ -183,6 +187,15 @@ export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPr
               onPreview={(patch: Partial<TextData>) => onPreview(textPatchFor(patch))}
               onGestureStart={onGestureStart}
               onGestureEnd={onGestureEnd}
+            />
+          </PropertySection>
+        )}
+        {layers.length === 1 && (layer.kind === 'image' || layer.kind === 'uv') && (
+          <PropertySection id="image" title="Image">
+            <ImageSection
+              key={layer.id}
+              accept={layer.kind === 'uv' ? UV_ACCEPT : IMAGE_ACCEPT}
+              onReplace={(file) => onReplaceImage?.(layer.id, file)}
             />
           </PropertySection>
         )}
