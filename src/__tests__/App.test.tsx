@@ -1110,6 +1110,20 @@ describe('Groups and the Arrange menu', () => {
     fireEvent.drop(g, { dataTransfer: dt })
     expect(names()).toEqual(['Group', 'c', 'b', 'a']) // opened to show it
   })
+
+  it('dragging one of several selected layers in the sidebar reorders them all, in one undo step', async () => {
+    await layers('a', 'b', 'c') // c, b, a
+    const [c, b, a] = rows()
+    fireEvent.click(c)
+    fireEvent.click(b, { metaKey: true })
+    const dt = { effectAllowed: '', setData: () => {}, types: [] as string[] }
+    fireEvent.dragStart(b, { dataTransfer: dt })
+    fireEvent.dragOver(a, { dataTransfer: dt }) // zero-height row → after it
+    fireEvent.drop(a, { dataTransfer: dt })
+    expect(names()).toEqual(['a', 'c', 'b'])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(names()).toEqual(['c', 'b', 'a'])
+  })
 })
 
 describe('Shapes', () => {

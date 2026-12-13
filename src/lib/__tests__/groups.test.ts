@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeLayer } from '../../test/helpers'
-import { arrangeLayers, canGroup, canUngroup, cleanGroups, effectiveLayers, groupLayers, moveGroupTo, moveLayerTo, ungroup, ungroupLayers } from '../groups'
+import { arrangeLayers, canGroup, canUngroup, cleanGroups, effectiveLayers, groupLayers, moveGroupTo, moveLayersTo, ungroup, ungroupLayers } from '../groups'
 import { createProject, type Project } from '../project'
 
 const names = (p: Project) => p.layers.map((l) => l.name)
@@ -126,7 +126,7 @@ describe('arrangeLayers', () => {
   })
 })
 
-describe('moveLayerTo', () => {
+describe('moveLayersTo', () => {
   const grouped = () => {
     const p = proj('a', 'b', 'c', 'd')
     return groupLayers(p, ids(p, 'b', 'c'))!.project // a [b c] d
@@ -135,10 +135,10 @@ describe('moveLayerTo', () => {
   it('moves a layer into a group at a position, and out again', () => {
     const g = grouped()
     const gid = g.groups[0].id
-    const into = moveLayerTo(g, id(g, 'd'), 1, gid)
+    const into = moveLayersTo(g, [id(g, 'd')], 1, gid)
     expect(names(into)).toEqual(['a', 'd', 'b', 'c'])
     expect(into.layers[1].groupId).toBe(gid)
-    const out = moveLayerTo(g, id(g, 'b'), 0, null)
+    const out = moveLayersTo(g, [id(g, 'b')], 0, null)
     expect(names(out)).toEqual(['b', 'a', 'c', 'd'])
     expect(out.layers[0].groupId).toBeUndefined()
     expect(contiguous(out)).toBe(true)
@@ -147,14 +147,41 @@ describe('moveLayerTo', () => {
   it('removes the group when its last layer leaves', () => {
     const p = proj('a', 'b')
     const g = groupLayers(p, ids(p, 'b'))!.project
-    const out = moveLayerTo(g, id(g, 'b'), 0, null)
+    const out = moveLayersTo(g, [id(g, 'b')], 0, null)
     expect(out.groups).toEqual([])
   })
 
   it('is a no-op when nothing would change', () => {
     const g = grouped()
-    expect(moveLayerTo(g, id(g, 'a'), 0, null)).toBe(g)
-    expect(moveLayerTo(g, id(g, 'a'), 1, null)).toBe(g)
+    expect(moveLayersTo(g, [id(g, 'a')], 0, null)).toBe(g)
+    expect(moveLayersTo(g, [id(g, 'a')], 1, null)).toBe(g)
+  })
+})
+
+describe('moveLayersTo with several layers', () => {
+  it('gathers them at the drop position in their stacking order', () => {
+    const p = proj('a', 'b', 'c', 'd', 'e')
+    expect(names(moveLayersTo(p, ids(p, 'd', 'a'), 3, null))).toEqual(['b', 'c', 'a', 'd', 'e'])
+    expect(names(moveLayersTo(p, ids(p, 'b', 'd'), 5, null))).toEqual(['a', 'c', 'e', 'b', 'd'])
+    expect(moveLayersTo(p, ids(p, 'a', 'b'), 1, null)).toBe(p)
+  })
+
+  it('puts them all in the target group', () => {
+    const p = proj('a', 'b', 'c', 'd')
+    const g = groupLayers(p, ids(p, 'b', 'c'))!.project // a [b c] d
+    const gid = g.groups[0].id
+    const out = moveLayersTo(g, ids(g, 'a', 'd'), 2, gid)
+    expect(names(out)).toEqual(['b', 'a', 'd', 'c'])
+    expect(out.layers.every((l) => l.groupId === gid)).toBe(true)
+  })
+
+  it('keeps a wholly moved group together at the top level', () => {
+    const p = proj('a', 'b', 'c', 'd')
+    const g = groupLayers(p, ids(p, 'b', 'c'))!.project // a [b c] d
+    const out = moveLayersTo(g, ids(g, 'b', 'c', 'd'), 0, null)
+    expect(names(out)).toEqual(['b', 'c', 'd', 'a'])
+    expect(out.layers.map((l) => l.groupId)).toEqual([g.groups[0].id, g.groups[0].id, undefined, undefined])
+    expect(contiguous(out)).toBe(true)
   })
 })
 

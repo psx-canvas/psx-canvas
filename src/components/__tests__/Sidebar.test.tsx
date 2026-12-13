@@ -29,7 +29,7 @@ const setup = (selectedId: number | null = null) => {
     onRenameProject: vi.fn(),
     onToggleGroup: vi.fn(),
     onRenameGroup: vi.fn(),
-    onMoveLayer: vi.fn(),
+    onMoveLayers: vi.fn(),
     onMoveGroup: vi.fn(),
   }
   render(<Sidebar project={project} selectedIds={[selectedId ?? layers[0].id]} {...props} />)
@@ -82,7 +82,7 @@ describe('Sidebar', () => {
     const layers = [makeLayer({ name: 'One' }), makeLayer({ name: 'Two' }), makeLayer({ name: 'Three' })]
     const project = { ...createProject(64, 64, 'T'), layers }
     cleanup()
-    render(<Sidebar project={project} selectedIds={[layers[0].id, layers[2].id]} onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayer={vi.fn()} onMoveGroup={vi.fn()} />)
+    render(<Sidebar project={project} selectedIds={[layers[0].id, layers[2].id]} onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayers={vi.fn()} onMoveGroup={vi.fn()} />)
     expect(screen.getAllByRole('listitem').map((r) => r.getAttribute('aria-selected'))).toEqual(['true', 'false', 'true'])
   })
 
@@ -90,7 +90,7 @@ describe('Sidebar', () => {
     const layers = [makeLayer({ name: 'One' }), makeLayer({ name: 'Two' }), makeLayer({ name: 'Three' }), makeLayer({ name: 'Four' })]
     const project = { ...createProject(64, 64, 'T'), layers }
     cleanup()
-    render(<Sidebar project={project} selectedIds={[layers[0].id, layers[1].id, layers[3].id]} onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayer={vi.fn()} onMoveGroup={vi.fn()} />)
+    render(<Sidebar project={project} selectedIds={[layers[0].id, layers[1].id, layers[3].id]} onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayers={vi.fn()} onMoveGroup={vi.fn()} />)
     const rows = screen.getAllByRole('listitem')
     expect(rows[0]).toHaveClass('join-next')
     expect(rows[0]).not.toHaveClass('join-prev')
@@ -114,12 +114,12 @@ describe('Sidebar', () => {
   it('clicking the project title selects the project', async () => {
     const onSelectProject = vi.fn()
     const project = createProject(64, 64, 'My Tex')
-    const { rerender } = render(<Sidebar project={project} selectedIds={[]} onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayer={vi.fn()} onMoveGroup={vi.fn()} onSelectProject={onSelectProject} />)
+    const { rerender } = render(<Sidebar project={project} selectedIds={[]} onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayers={vi.fn()} onMoveGroup={vi.fn()} onSelectProject={onSelectProject} />)
     await userEvent.click(screen.getByText('My Tex'))
     expect(onSelectProject).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(document.querySelector('.sidebar-title')).not.toHaveClass('selected')
-    rerender(<Sidebar project={project} selectedIds={[]} projectSelected onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayer={vi.fn()} onMoveGroup={vi.fn()} onSelectProject={onSelectProject} />)
+    rerender(<Sidebar project={project} selectedIds={[]} projectSelected onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayers={vi.fn()} onMoveGroup={vi.fn()} onSelectProject={onSelectProject} />)
     expect(document.querySelector('.sidebar-title')).toHaveClass('selected')
   })
 
@@ -134,7 +134,7 @@ describe('Sidebar', () => {
   })
 
   it('drag-reorders layers using the drop position relative to the row midpoint', () => {
-    const { layers, onMoveLayer } = setup()
+    const { layers, onMoveLayers } = setup()
     const rows = screen.getAllByRole('listitem')
     rows[2].getBoundingClientRect = () => ({ top: 100, height: 20 }) as DOMRect
     const dt = { effectAllowed: '', setData: () => {} }
@@ -142,12 +142,12 @@ describe('Sidebar', () => {
     dragOver(rows[2], 118, dt) // lower half → after row 2
     expect(rows[2]).toHaveClass('drop-after')
     fireEvent.drop(rows[2], { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenCalledWith(layers[0].id, 3, null)
+    expect(onMoveLayers).toHaveBeenCalledWith([layers[0].id], 3, null)
     expect(rows[0]).not.toHaveClass('dragging')
   })
 
   it('upper half of a row drops before it', () => {
-    const { layers, onMoveLayer } = setup()
+    const { layers, onMoveLayers } = setup()
     const rows = screen.getAllByRole('listitem')
     rows[1].getBoundingClientRect = () => ({ top: 100, height: 20 }) as DOMRect
     const dt = { effectAllowed: '', setData: () => {} }
@@ -155,7 +155,7 @@ describe('Sidebar', () => {
     dragOver(rows[1], 101, dt)
     expect(rows[1]).toHaveClass('drop-before')
     fireEvent.drop(rows[1], { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenCalledWith(layers[2].id, 1, null)
+    expect(onMoveLayers).toHaveBeenCalledWith([layers[2].id], 1, null)
   })
 
   it('width can be changed with the resizer keys (clamped) and reset by double-click', async () => {
@@ -180,7 +180,7 @@ describe('Sidebar groups', () => {
     const project = groupLayers(base, [layers[1].id, layers[2].id])!.project
     const props = {
       onSelect: vi.fn(), onToggle: vi.fn(), onToggleGroup: vi.fn(), onRenameLayer: vi.fn(), onRenameGroup: vi.fn(),
-      onRenameProject: vi.fn(), onMoveLayer: vi.fn(), onMoveGroup: vi.fn(), onGroupContextMenu: vi.fn(),
+      onRenameProject: vi.fn(), onMoveLayers: vi.fn(), onMoveGroup: vi.fn(), onGroupContextMenu: vi.fn(),
     }
     render(<Sidebar project={project} selectedIds={selectedIds} {...props} />)
     return { layers, project, gid: project.groups[0].id, ...props }
@@ -217,7 +217,7 @@ describe('Sidebar groups', () => {
   it('shows the group row selected only when all its layers are', () => {
     const layers = ['x', 'y'].map((name) => makeLayer({ name }))
     const project = groupLayers({ ...createProject(), layers }, layers.map((l) => l.id))!.project
-    const noop = { onSelect: vi.fn(), onToggle: vi.fn(), onToggleGroup: vi.fn(), onRenameLayer: vi.fn(), onRenameGroup: vi.fn(), onRenameProject: vi.fn(), onMoveLayer: vi.fn(), onMoveGroup: vi.fn() }
+    const noop = { onSelect: vi.fn(), onToggle: vi.fn(), onToggleGroup: vi.fn(), onRenameLayer: vi.fn(), onRenameGroup: vi.fn(), onRenameProject: vi.fn(), onMoveLayers: vi.fn(), onMoveGroup: vi.fn() }
     const { rerender } = render(<Sidebar project={project} selectedIds={[layers[0].id]} {...noop} />)
     expect(rowEls()[0]).toHaveAttribute('aria-selected', 'false')
     rerender(<Sidebar project={project} selectedIds={layers.map((l) => l.id)} {...noop} />)
@@ -242,18 +242,43 @@ describe('Sidebar groups', () => {
   })
 
   it('dropping on the middle of a closed group puts the layer in it (first) and opens it', () => {
-    const { layers, gid, onMoveLayer } = setupGroups()
+    const { layers, gid, onMoveLayers } = setupGroups()
     const [top, group] = rowEls()
     fireEvent.dragStart(top, { dataTransfer: dt })
     over(group, 0.5)
     expect(group).toHaveClass('drop-into')
     fireEvent.drop(group, { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenCalledWith(layers[0].id, 1, gid)
+    expect(onMoveLayers).toHaveBeenCalledWith([layers[0].id], 1, gid)
     expect(rowEls().map((r) => r.textContent)).toEqual(['top', 'Group', 'in1', 'in2', 'bottom'])
   })
 
+  it('dragging one of several selected rows carries the whole selection', () => {
+    const ids: number[] = []
+    const layers = ['a', 'b', 'c'].map((name) => makeLayer({ name }))
+    ids.push(layers[0].id, layers[1].id)
+    const onMoveLayers = vi.fn()
+    render(<Sidebar project={{ ...createProject(), layers }} selectedIds={ids} onSelect={vi.fn()} onToggle={vi.fn()} onToggleGroup={vi.fn()} onRenameLayer={vi.fn()} onRenameGroup={vi.fn()} onRenameProject={vi.fn()} onMoveLayers={onMoveLayers} onMoveGroup={vi.fn()} />)
+    const [a, b, c] = rowEls()
+    fireEvent.dragStart(b, { dataTransfer: dt })
+    expect(a).toHaveClass('dragging')
+    expect(b).toHaveClass('dragging')
+    expect(c).not.toHaveClass('dragging')
+    over(c, 0.9)
+    fireEvent.drop(c, { dataTransfer: dt })
+    expect(onMoveLayers).toHaveBeenCalledWith(ids, 3, null)
+  })
+
+  it('dragging an unselected row moves only that row', () => {
+    const { layers, onMoveLayers } = setupGroups([])
+    const [top, , bottom] = rowEls()
+    fireEvent.dragStart(bottom, { dataTransfer: dt })
+    over(top, 0.1)
+    fireEvent.drop(top, { dataTransfer: dt })
+    expect(onMoveLayers).toHaveBeenCalledWith([layers[3].id], 0, null)
+  })
+
   it('the edges of a closed group drop beside it, outside', () => {
-    const { layers, onMoveLayer } = setupGroups()
+    const { layers, onMoveLayers } = setupGroups()
     const [top, group] = rowEls()
     fireEvent.dragStart(top, { dataTransfer: dt })
     over(group, 0.1)
@@ -261,7 +286,7 @@ describe('Sidebar groups', () => {
     over(group, 0.9)
     expect(group).toHaveClass('drop-after')
     fireEvent.drop(group, { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenCalledWith(layers[0].id, 3, null)
+    expect(onMoveLayers).toHaveBeenCalledWith([layers[0].id], 3, null)
   })
 
   it('hovering a closed group while dragging opens it after a moment', () => {
@@ -295,49 +320,49 @@ describe('Sidebar groups', () => {
   })
 
   it('inside an open group, drops land in the group; left of the indent after the last one leaves it', async () => {
-    const { layers, gid, onMoveLayer } = setupGroups()
+    const { layers, gid, onMoveLayers } = setupGroups()
     await userEvent.click(screen.getByRole('button', { name: 'Expand group' }))
     const [top, , in1, in2] = rowEls()
     fireEvent.dragStart(top, { dataTransfer: dt })
     over(in1, 0.2)
     fireEvent.drop(in1, { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenLastCalledWith(layers[0].id, 1, gid)
+    expect(onMoveLayers).toHaveBeenLastCalledWith([layers[0].id], 1, gid)
     fireEvent.dragStart(in1, { dataTransfer: dt })
     over(in2, 0.8, 100)
     expect(in2).toHaveClass('drop-after')
     fireEvent.drop(in2, { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenLastCalledWith(layers[1].id, 3, gid)
+    expect(onMoveLayers).toHaveBeenLastCalledWith([layers[1].id], 3, gid)
     fireEvent.dragStart(in1, { dataTransfer: dt })
     over(in2, 0.8, 4)
     fireEvent.drop(in2, { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenLastCalledWith(layers[1].id, 3, null)
+    expect(onMoveLayers).toHaveBeenLastCalledWith([layers[1].id], 3, null)
   })
 
   it('the bottom half of an open group header drops as first in the group; the top half above it', async () => {
-    const { layers, gid, onMoveLayer } = setupGroups()
+    const { layers, gid, onMoveLayers } = setupGroups()
     await userEvent.click(screen.getByRole('button', { name: 'Expand group' }))
     const [top, group] = rowEls()
     fireEvent.dragStart(top, { dataTransfer: dt })
     over(group, 0.8)
     fireEvent.drop(group, { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenLastCalledWith(layers[0].id, 1, gid)
+    expect(onMoveLayers).toHaveBeenLastCalledWith([layers[0].id], 1, gid)
     fireEvent.dragStart(top, { dataTransfer: dt })
     over(group, 0.2)
     fireEvent.drop(group, { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenLastCalledWith(layers[0].id, 1, null)
+    expect(onMoveLayers).toHaveBeenLastCalledWith([layers[0].id], 1, null)
   })
 
   it('dropping in the blank space below the list sends the layer to the bottom, outside groups', () => {
-    const { layers, onMoveLayer } = setupGroups()
+    const { layers, onMoveLayers } = setupGroups()
     const end = document.querySelector('.layers-end') as HTMLElement
     fireEvent.dragStart(rowEls()[0], { dataTransfer: dt })
     over(end, 0.5)
     fireEvent.drop(end, { dataTransfer: dt })
-    expect(onMoveLayer).toHaveBeenCalledWith(layers[0].id, 4, null)
+    expect(onMoveLayers).toHaveBeenCalledWith([layers[0].id], 4, null)
   })
 
   it('dragging a group moves it as a block, never into another group, and not onto itself', async () => {
-    const { gid, layers, onMoveGroup, onMoveLayer } = setupGroups()
+    const { gid, layers, onMoveGroup, onMoveLayers } = setupGroups()
     const [, group, bottom] = rowEls()
     fireEvent.dragStart(group, { dataTransfer: dt })
     over(bottom, 0.8)
@@ -351,7 +376,7 @@ describe('Sidebar groups', () => {
     over(group, 0.5)
     expect(group).not.toHaveClass('drop-before')
     expect(group).not.toHaveClass('drop-after')
-    expect(onMoveLayer).not.toHaveBeenCalled()
+    expect(onMoveLayers).not.toHaveBeenCalled()
     void layers
   })
 })
@@ -359,7 +384,7 @@ describe('Sidebar groups', () => {
 describe('Sidebar shape icons', () => {
   const rows = (layers: ReturnType<typeof makeLayer>[]) => {
     const project = { ...createProject(64, 64), layers }
-    render(<Sidebar project={project} selectedIds={[]} onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayer={vi.fn()} onMoveGroup={vi.fn()} />)
+    render(<Sidebar project={project} selectedIds={[]} onSelect={vi.fn()} onToggle={vi.fn()} onRenameLayer={vi.fn()} onRenameProject={vi.fn()} onToggleGroup={vi.fn()} onRenameGroup={vi.fn()} onMoveLayers={vi.fn()} onMoveGroup={vi.fn()} />)
     return screen.getAllByRole('listitem')
   }
 

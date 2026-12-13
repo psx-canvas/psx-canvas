@@ -138,19 +138,26 @@ export function arrangeLayers(p: Project, ids: number[], op: ArrangeOp): Project
 }
 
 /**
- * Moves a layer so it sits before flat index `at` (measured before removal) and belongs to `groupId` (null = top level).
+ * Moves layers so they sit together, in their current stacking order, before flat index `at` (measured before
+ * removal) and belong to `groupId` (null = top level). Groups that move to the top level with all their layers,
+ * alongside each other or other layers, stay grouped.
  * Callers pass an `at` that lies inside that group's block, or at a top-level boundary.
  */
-export function moveLayerTo(p: Project, id: number, at: number, groupId: number | null): Project {
-  const from = p.layers.findIndex((l) => l.id === id)
-  if (from < 0) return p
-  const layer = p.layers[from]
-  const to = at > from ? at - 1 : at
-  if (to === from && (layer.groupId ?? null) === groupId) return p
-  const layers = [...p.layers]
-  layers.splice(from, 1)
-  layers.splice(to, 0, { ...layer, groupId: groupId ?? undefined })
-  return cleanGroups({ ...p, layers })
+export function moveLayersTo(p: Project, ids: number[], at: number, groupId: number | null): Project {
+  const set = new Set(ids)
+  const moved = p.layers.filter((l) => set.has(l.id))
+  if (!moved.length) return p
+  const whole = new Set(
+    moved.length > 1 ? p.groups.filter((g) => groupMembers(p, g.id).every((l) => set.has(l.id))).map((g) => g.id) : [],
+  )
+  const placed = moved.map((l) => {
+    const gid = groupId ?? (l.groupId !== undefined && whole.has(l.groupId) ? l.groupId : undefined)
+    return l.groupId === gid ? l : { ...l, groupId: gid }
+  })
+  const rest = p.layers.filter((l) => !set.has(l.id))
+  const to = p.layers.slice(0, at).filter((l) => !set.has(l.id)).length
+  const layers = [...rest.slice(0, to), ...placed, ...rest.slice(to)]
+  return sameOrder(layers, p.layers) ? p : cleanGroups({ ...p, layers })
 }
 
 /** Moves a whole group so it sits before flat index `at` (measured before the move). Dropping inside itself is a no-op. */

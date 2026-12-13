@@ -21,7 +21,7 @@ import { distortOf, hasDistort, withDistort, cropOf, FULL_CROP, hasSkew, skewOf 
 import { makeShapeLayer, SHAPE_LABELS, type ShapeKind } from './lib/shapes'
 import { makeTextLayer, patchLayer, withText } from './lib/textLayer'
 import { applySelection, selectableIds, type SelectMode } from './lib/selection'
-import { arrangeLayers, canGroup, canUngroup, cleanGroups, effectiveProject, groupLayers, groupMembers, moveGroupTo, moveLayerTo, ungroupLayers, type ArrangeOp } from './lib/groups'
+import { arrangeLayers, canGroup, canUngroup, cleanGroups, effectiveProject, groupLayers, groupMembers, moveGroupTo, moveLayersTo, ungroupLayers, type ArrangeOp } from './lib/groups'
 import { useHistory } from './lib/history'
 import { createProject, type Project } from './lib/project'
 import type { ProjectResize } from './lib/projectResize'
@@ -253,7 +253,7 @@ export default function App() {
     (id: number, name: string) => commit((p) => ({ ...p, groups: p.groups.map((g) => (g.id === id ? { ...g, name } : g)) })),
     [commit],
   )
-  const moveLayer = useCallback((id: number, at: number, groupId: number | null) => commit((p) => moveLayerTo(p, id, at, groupId)), [commit])
+  const moveLayers = useCallback((ids: number[], at: number, groupId: number | null) => commit((p) => moveLayersTo(p, ids, at, groupId)), [commit])
   const moveGroup = useCallback((id: number, at: number) => commit((p) => moveGroupTo(p, id, at)), [commit])
   const groupContextMenu = useCallback(
     (x: number, y: number, groupId: number) => {
@@ -1066,7 +1066,7 @@ export default function App() {
           openGroups={openGroups}
           onOpenGroupsChange={setOpenGroups}
           onRenameGroup={renameGroup}
-          onMoveLayer={moveLayer}
+          onMoveLayers={moveLayers}
           onMoveGroup={moveGroup}
           onContextMenu={(x, y, id) => openContextMenu(x, y, id, null)}
           onGroupContextMenu={groupContextMenu}

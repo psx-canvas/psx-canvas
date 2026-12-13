@@ -33,8 +33,8 @@ interface Props {
   /** The project itself is selected (its properties are shown). */
   projectSelected?: boolean
   onSelectProject?: () => void
-  /** Moves a layer so it sits before flat `index` (in the order before the move) inside `groupId` (null = top level). */
-  onMoveLayer: (id: number, index: number, groupId: number | null) => void
+  /** Moves layers so they sit before flat `index` (in the order before the move) inside `groupId` (null = top level). */
+  onMoveLayers: (ids: number[], index: number, groupId: number | null) => void
   /** Moves a whole group so it sits before flat `index`. */
   onMoveGroup: (id: number, index: number) => void
   /** Right-click on a layer row. */
@@ -60,7 +60,7 @@ interface Drop {
   group: number | null
 }
 
-export function Sidebar({ project, selectedIds, onSelect, onToggle, onToggleGroup, openGroups, onOpenGroupsChange, onRenameLayer, onRenameGroup, onRenameProject, projectSelected, onSelectProject, onMoveLayer, onMoveGroup, onContextMenu, onGroupContextMenu }: Props) {
+export function Sidebar({ project, selectedIds, onSelect, onToggle, onToggleGroup, openGroups, onOpenGroupsChange, onRenameLayer, onRenameGroup, onRenameProject, projectSelected, onSelectProject, onMoveLayers, onMoveGroup, onContextMenu, onGroupContextMenu }: Props) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [drop, setDrop] = useState<Drop | null>(null)
   // Groups are closed until opened.
@@ -140,6 +140,13 @@ export function Sidebar({ project, selectedIds, onSelect, onToggle, onToggleGrou
   /** The row that draws the line below a group (its last visible row). */
   const lastRowOf = (g: Extract<Row, { type: 'group' }>) => (g.open ? `l${project.layers[g.last].id}` : g.key)
 
+  /** The layers a drag carries: the whole selection when a selected row is dragged, else just that row's. */
+  const draggedIds = ({ kind, id }: Drag) => {
+    const own = kind === 'layer' ? [id] : project.layers.filter((l) => l.groupId === id).map((l) => l.id)
+    return own.every((x) => selectedIds.includes(x)) ? selectedIds : own
+  }
+  const moving = new Set(drag ? draggedIds(drag) : [])
+
   /** Works out where a drag over `row` would drop; null = nowhere sensible. */
   const dropFor = (row: Row | 'end', e: React.DragEvent): Drop | null => {
     if (!drag) return null
@@ -187,9 +194,10 @@ export function Sidebar({ project, selectedIds, onSelect, onToggle, onToggleGrou
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault()
     if (drag && drop) {
-      if (drag.kind === 'group') onMoveGroup(drag.id, drop.at)
+      const ids = draggedIds(drag)
+      if (drag.kind === 'group' && ids.every((id) => project.layers.find((l) => l.id === id)?.groupId === drag.id)) onMoveGroup(drag.id, drop.at)
       else {
-        onMoveLayer(drag.id, drop.at, drop.group)
+        onMoveLayers(ids, drop.at, drop.group)
         if (drop.group !== null) expand(drop.group)
       }
     }
@@ -208,7 +216,7 @@ export function Sidebar({ project, selectedIds, onSelect, onToggle, onToggleGrou
       sel && 'selected',
       sel && prev && rowSelected(prev) && 'join-prev',
       sel && next && rowSelected(next) && 'join-next',
-      drag && r !== 'end' && (r.type === 'layer' ? drag.kind === 'layer' && r.layer.id === drag.id : drag.kind === 'group' && r.group.id === drag.id) && 'dragging',
+      r !== 'end' && rowIds(r).every((id) => moving.has(id)) && 'dragging',
       drag && drop?.key === key && `drop-${drop.edge}`,
     ]
       .filter(Boolean)
