@@ -226,6 +226,29 @@ export function layerIntersectsRect(l: Layer, ax: number, ay: number, bx: number
   return !(Math.max(...xs) < -l.w / 2 || Math.min(...xs) > l.w / 2 || Math.max(...ys) < -l.h / 2 || Math.min(...ys) > l.h / 2)
 }
 
+/**
+ * Whether any of the layer lies inside the w×h canvas (merely touching an edge doesn't count). Such a layer is only
+ * shown inside the canvas; one completely outside it is shown in full on the workspace.
+ */
+export function overlapsCanvas(l: Layer, w: number, h: number) {
+  const e = 1e-6
+  return layerIntersectsRect(l, e, e, w - e, h - e)
+}
+
+/** `layerContains`, limited to the part of the layer that is shown on screen for a w×h canvas. */
+export function shownContains(l: Layer, tx: number, ty: number, w: number, h: number, tolerance = 0) {
+  if (!layerContains(l, tx, ty, tolerance)) return false
+  return (tx >= 0 && ty >= 0 && tx <= w && ty <= h) || !overlapsCanvas(l, w, h)
+}
+
+/** `layerIntersectsRect`, limited to the part of the layer that is shown on screen for a w×h canvas. */
+export function shownIntersectsRect(l: Layer, ax: number, ay: number, bx: number, by: number, w: number, h: number) {
+  if (!overlapsCanvas(l, w, h)) return layerIntersectsRect(l, ax, ay, bx, by)
+  const x0 = Math.max(0, Math.min(ax, bx)), x1 = Math.min(w, Math.max(ax, bx))
+  const y0 = Math.max(0, Math.min(ay, by)), y1 = Math.min(h, Math.max(ay, by))
+  return x0 <= x1 && y0 <= y1 && layerIntersectsRect(l, x0, y0, x1, y1)
+}
+
 /** The layer's effect-processed bitmap (cached inside `renderEffects`, independent of position/rotation/opacity). */
 const withEffects = (l: Layer) =>
   l.effects?.length ? renderEffects(l.canvas, l.w, l.h, l.flipX, l.flipY, l.effects, l.kind === 'text' || l.kind === 'shape') : null

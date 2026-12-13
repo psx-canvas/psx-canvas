@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { brushFootprint } from '../lib/drawing'
-import { cropBox, drawLayer, effectSnapshot, type EffectSnapshot, isLine, layerContains, layerIntersectsRect, paintOrder, lineEndpoints, lineEnds, lineExtent, layersExtent, resizeLayer, type Layer } from '../lib/layers'
+import { cropBox, drawLayer, effectSnapshot, type EffectSnapshot, isLine, overlapsCanvas, shownContains, shownIntersectsRect, paintOrder, lineEndpoints, lineEnds, lineExtent, layersExtent, resizeLayer, type Layer } from '../lib/layers'
 import { scaleLayerInBox, selectedGroups } from '../lib/groupResize'
 import { axisPoint, axisPosition, moveStop, setEndPoints, toBoxFraction } from '../lib/gradient'
 import type { Project } from '../lib/project'
@@ -380,7 +380,7 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
     ctx.imageSmoothingEnabled = smoothZoomedOut && smoothPreview(view.zoom)
     ctx.imageSmoothingQuality = 'high'
     for (const l of paintOrder(project.layers, cropEdit?.id ?? skewEdit?.id ?? distortEdit?.id)) {
-      if (!l.visible || l.id === editingId || layerIntersectsRect(l, 0, 0, project.width, project.height)) continue
+      if (!l.visible || l.id === editingId || overlapsCanvas(l, project.width, project.height)) continue
       drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit, distortEdit?.id), resizeSnaps?.get(l.id))
     }
   }, [project.width, project.height, project.layers, editingId, resizeSnaps, view, size, cropEdit?.id, skewEdit, distortEdit?.id, smoothZoomedOut])
@@ -635,17 +635,20 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
   const onDoubleClick = (e: React.MouseEvent) => {
     const l = selectedLayers.length === 1 ? selectedLayers[0] : undefined
     const p = toTexture(e.clientX, e.clientY)
-    if (l && p && l.kind === 'text' && l.visible && !l.locked && layerContains(l, p.tx, p.ty)) onEditText(l.id)
+    if (l && p && l.kind === 'text' && l.visible && !l.locked && shownContains(l, p.tx, p.ty, project.width, project.height)) onEditText(l.id)
   }
 
-  /** Top-most visible, unlocked layer whose bounds contain the given screen point (transparent areas count). */
+  /**
+   * Top-most visible, unlocked layer whose bounds contain the given screen point (transparent areas count).
+   * The clipped-away part of a layer that sticks out of the canvas doesn't count.
+   */
   const pickLayer = (clientX: number, clientY: number, includeLocked = false): number | null => {
     const c = canvasRef.current?.getBoundingClientRect()
     if (!c) return null
     const tx = ((clientX - c.left) / c.width) * project.width
     const ty = ((clientY - c.top) / c.height) * project.height
     for (const l of project.layers) {
-      if (l.visible && (includeLocked || !l.locked) && layerContains(l, tx, ty, PICK_TOLERANCE_PX / view.zoom)) return l.id
+      if (l.visible && (includeLocked || !l.locked) && shownContains(l, tx, ty, project.width, project.height, PICK_TOLERANCE_PX / view.zoom)) return l.id
     }
     return null
   }
@@ -796,7 +799,7 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
     const a = toTexture(m.sx, m.sy)
     const b = toTexture(m.cx, m.cy)
     if (!a || !b) return []
-    return project.layers.filter((l) => isSelectable(l) && layerIntersectsRect(l, a.tx, a.ty, b.tx, b.ty))
+    return project.layers.filter((l) => isSelectable(l) && shownIntersectsRect(l, a.tx, a.ty, b.tx, b.ty, project.width, project.height))
   }
 
   const endDrag = () => {

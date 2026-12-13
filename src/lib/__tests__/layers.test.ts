@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { makeLayer } from '../../test/helpers'
 import { makeShapeLayer } from '../shapes'
 import { makeEffect, type Effect } from '../effects'
-import { LAYER_ICONS, cropBox, fromCropBox, drawLayer, lineEndpoints, layerContains, layerExtent, layerIntersectsRect, layersExtent, newLayerId, paintOrder, resizeLayer } from '../layers'
+import { LAYER_ICONS, cropBox, fromCropBox, drawLayer, lineEndpoints, layerContains, layerExtent, layerIntersectsRect, overlapsCanvas, shownContains, shownIntersectsRect, layersExtent, newLayerId, paintOrder, resizeLayer } from '../layers'
 
 describe('newLayerId', () => {
   it('returns increasing unique ids', () => {
@@ -234,5 +234,29 @@ describe('skewed layers', () => {
     const l = skewedLayer()
     const b = cropBox(l)
     expect(fromCropBox(l, b)).toMatchObject({ x: 100, y: 50, w: 40, h: 20 })
+  })
+})
+
+describe('hit-testing only what is shown around the canvas', () => {
+  const straddling = makeLayer({ x: 80, y: 10, w: 40, h: 20 })
+  const outside = makeLayer({ x: 150, y: 10, w: 40, h: 20 })
+
+  it('counts a layer merely touching the canvas edge as outside', () => {
+    expect(overlapsCanvas(straddling, 100, 100)).toBe(true)
+    expect(overlapsCanvas(outside, 100, 100)).toBe(false)
+    expect(overlapsCanvas(makeLayer({ x: 100, y: 10, w: 40, h: 20 }), 100, 100)).toBe(false)
+    expect(overlapsCanvas(makeLayer({ x: 10, y: -20, w: 40, h: 20 }), 100, 100)).toBe(false)
+  })
+
+  it('ignores the hidden part of a layer sticking out, but not a layer entirely outside', () => {
+    expect(shownContains(straddling, 90, 20, 100, 100)).toBe(true)
+    expect(shownContains(straddling, 110, 20, 100, 100)).toBe(false)
+    expect(shownContains(outside, 160, 20, 100, 100)).toBe(true)
+  })
+
+  it('applies the same to selection rectangles', () => {
+    expect(shownIntersectsRect(straddling, 105, 0, 130, 50, 100, 100)).toBe(false)
+    expect(shownIntersectsRect(straddling, 130, 50, 90, 0, 100, 100)).toBe(true)
+    expect(shownIntersectsRect(outside, 140, 0, 160, 50, 100, 100)).toBe(true)
   })
 })

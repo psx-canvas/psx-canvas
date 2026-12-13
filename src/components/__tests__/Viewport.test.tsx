@@ -977,3 +977,53 @@ describe('Viewport selected group', () => {
     expect(handles()).toHaveLength(0)
   })
 })
+
+describe('Viewport layers sticking out of the canvas', () => {
+  const straddling = () => makeLayer({ x: 80, y: 10, w: 40, h: 20 })
+
+  it('does not pick, hover or open a menu on the hidden part', () => {
+    const l = straddling()
+    const onContextMenu = vi.fn()
+    const { viewport, onSelect, container } = setup([l], { onContextMenu })
+    fireEvent.pointerMove(viewport, { clientX: 110, clientY: 20 })
+    expect(container.querySelector('.selection-outline.hover')).toBeNull()
+    fireEvent.contextMenu(viewport, { clientX: 110, clientY: 20 })
+    expect(onContextMenu).toHaveBeenCalledWith(110, 20, null, expect.anything())
+    fireEvent.pointerDown(viewport, { button: 0, clientX: 110, clientY: 20, pointerId: 1 })
+    expect(onSelect).toHaveBeenCalledWith([], 'set')
+    expect(onSelect).not.toHaveBeenCalledWith([l.id], 'set')
+  })
+
+  it('still picks the part inside the canvas', () => {
+    const l = straddling()
+    const { viewport, onSelect, container } = setup([l])
+    fireEvent.pointerMove(viewport, { clientX: 90, clientY: 20 })
+    expect(container.querySelector('.selection-outline.hover')).not.toBeNull()
+    fireEvent.pointerDown(viewport, { button: 0, clientX: 90, clientY: 20, pointerId: 1 })
+    expect(onSelect).toHaveBeenCalledWith([l.id], 'set')
+  })
+
+  it('picks a layer lying entirely outside', () => {
+    const l = makeLayer({ x: 150, y: 10, w: 40, h: 20 })
+    const { viewport, onSelect } = setup([l])
+    fireEvent.pointerDown(viewport, { button: 0, clientX: 160, clientY: 20, pointerId: 1 })
+    expect(onSelect).toHaveBeenCalledWith([l.id], 'set')
+  })
+
+  it('a selection rectangle over only the hidden part catches nothing', () => {
+    const { viewport, onSelect } = setup([straddling()])
+    fireEvent.pointerDown(viewport, { button: 0, clientX: 140, clientY: 60, pointerId: 1 })
+    fireEvent.pointerMove(viewport, { clientX: 105, clientY: 0, pointerId: 1 })
+    fireEvent.pointerUp(viewport, { clientX: 105, clientY: 0, pointerId: 1 })
+    expect(onSelect).toHaveBeenLastCalledWith([], 'set')
+  })
+
+  it('does not edit text by double-clicking its hidden part', () => {
+    const t = { ...makeTextLayer(80, 10), w: 40, h: 20 }
+    const { viewport, onEditText } = setup([t], { selectedIds: [t.id] })
+    fireEvent.doubleClick(viewport, { clientX: 110, clientY: 20 })
+    expect(onEditText).not.toHaveBeenCalled()
+    fireEvent.doubleClick(viewport, { clientX: 90, clientY: 20 })
+    expect(onEditText).toHaveBeenCalledWith(t.id)
+  })
+})
