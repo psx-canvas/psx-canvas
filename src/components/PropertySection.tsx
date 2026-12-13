@@ -12,10 +12,12 @@ interface Props {
   className?: string
   /** Changing this value expands the section (e.g. when something points the user at it). */
   revealKey?: number
+  /** Right-click on the header row. */
+  onHeaderContextMenu?: (e: React.MouseEvent) => void
 }
 
 /** A collapsible group of properties that only applies to some layer kinds. */
-export function PropertySection({ id, title, children, action, className, revealKey = 0 }: Props) {
+export function PropertySection({ id, title, children, action, className, revealKey = 0, onHeaderContextMenu }: Props) {
   const [open, setOpen] = useSectionOpen(id)
   const [seenKey, setSeenKey] = useState(revealKey)
   if (seenKey !== revealKey) {
@@ -24,7 +26,7 @@ export function PropertySection({ id, title, children, action, className, reveal
   }
   return (
     <section className={className ? `props-section ${className}` : 'props-section'} aria-label={title}>
-      <div className="props-section-header">
+      <div className="props-section-header" onContextMenu={onHeaderContextMenu}>
       <button
         type="button"
         className="props-section-head"

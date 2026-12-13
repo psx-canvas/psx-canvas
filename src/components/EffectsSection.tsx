@@ -5,17 +5,23 @@ import {
   IconBorderInner,
   IconBorderOuter,
   IconCircle,
+  IconClipboard,
+  IconCopy,
+  IconCopyPlus,
   IconEye,
   IconEyeOff,
   IconGripVertical,
   IconMinusVertical,
   IconPlus,
   IconRadiusBottomRight,
+  IconScissors,
   IconSquare,
   IconTrash,
   IconTriangle,
 } from '@tabler/icons-react'
+import { ContextMenu } from './ContextMenu'
 import { EffectMenu } from './EffectMenu'
+import type { MenuItem } from './Toolbar'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import {
   BLUR_MODES,
@@ -40,12 +46,14 @@ import {
 } from '../lib/effects'
 import { DEFAULT_KEY_COLOR, hasTint } from '../lib/chromaKey'
 import { FALLBACK_REPLACE_FROM } from '../lib/replaceColor'
+import { isSingleEffect, pasteEffects } from '../lib/effectClipboard'
+import type { Layer } from '../lib/layers'
 import { ColorField } from './ColorPicker'
 import { NumberField } from './NumberField'
 import { PropertySection } from './PropertySection'
 
-/** Edits one layer's effect list. */
-export type EffectsEdit = (effects: Effect[]) => Effect[]
+/** Edits one layer's effect list; `layer` is the one being edited, for edits that depend on it. */
+export type EffectsEdit = (effects: Effect[], layer?: Layer) => Effect[]
 
 interface Props {
   /** The effects shared by every selected layer, or null when the layers have different effects. */
@@ -86,6 +94,11 @@ interface Props {
   onBorderEdit?: () => void
   /** The colour a new "Replace color" or "Chroma key" effect starts with: the layer's most common one, or null if it has none. */
   dominantColor?: () => string | null
+  /** The effects last copied or cut, ready to paste. */
+  clipboard?: Effect[] | null
+  onCopy?: (effects: Effect[]) => void
+  /** Whether any selected layer can carry this kind of effect. */
+  accepts?: (type: EffectType) => boolean
 }
 
 type Icon = ComponentType<{ size?: number; stroke?: number }>
@@ -129,7 +142,7 @@ const JOINS: { id: BorderJoin; label: string; icon: Icon }[] = [
   { id: 'bevel', label: 'Bevel join', icon: IconTriangle },
 ]
 
-export function EffectsSection({ effects, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, textOnly, canCrop = false, cropping = false, onAddCrop, onCrop, canSkew = false, skewing = false, onAddSkew, onSkew, canDistort = false, distorting = false, onAddDistort, onDistort, dominantColor }: Props) {
+export function EffectsSection({ effects, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, textOnly, canCrop = false, cropping = false, onAddCrop, onCrop, canSkew = false, skewing = false, onAddSkew, onSkew, canDistort = false, distorting = false, onAddDistort, onDistort, dominantColor, clipboard = null, onCopy, accepts = () => true }: Props) {
   const hasCrop = !!effects?.some((e) => e.type === 'crop')
   const hasSkew = !!effects?.some((e) => e.type === 'skew')
   const cropAllowed = canCrop && !hasCrop
@@ -141,6 +154,9 @@ export function EffectsSection({ effects, onChange, onPreview, onGestureStart, o
   const cropHint = hasCrop ? 'The layer is already cropped' : 'Crop only works on a single image layer'
   const [menu, setMenu] = useState(false)
   const addRef = useRef<HTMLDivElement>(null)
+  // The right-click menu: for the effect at `index`, or for the whole list (header) when it is null.
+  const [context, setContext] = useState<{ x: number; y: number; index: number | null } | null>(null)
+  const [reveal, setReveal] = useState(0)
   const [drag, setDrag] = useState<{ from: number; over: number | null } | null>(null)
   const gesture = useRef<{ changed: boolean } | null>(null)
 
@@ -489,10 +505,92 @@ export function EffectsSection({ effects, onChange, onPreview, onGestureStart, o
     })
   }
 
+  const openContext = (ev: React.MouseEvent, index: number | null) => {
+    // Controls with their own menu (the colour swatches) have already handled it.
+    if (ev.defaultPrevented) return
+    ev.preventDefault()
+    setMenu(false)
+    setContext({ x: ev.clientX, y: ev.clientY, index })
+  }
+
+  const paste = (after?: number) => {
+    if (!clipboard) return
+    if (clipboard.some((e) => e.type === 'border')) onBorderEdit?.()
+    setReveal((n) => n + 1)
+    onChange((list, layer) => pasteEffects(list, clipboard, layer, after))
+  }
+  const canPaste = !!clipboard?.some((e) => accepts(e.type))
+
+  const remove = (i: number) => {
+    touchBorder(i)
+    onChange((list) => list.filter((_, j) => j !== i))
+  }
+
+  const effectItems = (i: number, e: Effect): MenuItem[] => [
+    {
+      label: 'Cut',
+      icon: <IconScissors size={14} />,
+      onSelect: () => {
+        onCopy?.([e])
+        remove(i)
+      },
+    },
+    { label: 'Copy', icon: <IconCopy size={14} />, onSelect: () => onCopy?.([e]) },
+    { label: 'Paste', icon: <IconClipboard size={14} />, disabled: !canPaste, onSelect: () => paste(i) },
+    {
+      label: 'Duplicate',
+      icon: <IconCopyPlus size={14} />,
+      separator: true,
+      disabled: isSingleEffect(e.type),
+      onSelect: () => {
+        touchBorder(i)
+        onChange((list) => pasteEffects(list, list.slice(i, i + 1), undefined, i))
+      },
+    },
+    { label: e.hidden ? 'Show' : 'Hide', icon: e.hidden ? <IconEye size={14} /> : <IconEyeOff size={14} />, onSelect: () => change(i, { hidden: !e.hidden }) },
+    { label: 'Delete', icon: <IconTrash size={14} />, separator: true, onSelect: () => remove(i) },
+  ]
+
+  // With differing effects (`effects` is null) there is no one list to copy, but the rest still applies to each layer.
+  const listItems = (): MenuItem[] => {
+    const none = effects?.length === 0
+    const allHidden = !!effects?.length && effects.every((e) => e.hidden)
+    const removeAll = () => {
+      if (effects?.some((e) => e.type === 'border')) onBorderEdit?.()
+      onChange(() => [])
+    }
+    return [
+      {
+        label: 'Cut all effects',
+        icon: <IconScissors size={14} />,
+        disabled: !effects?.length,
+        onSelect: () => {
+          onCopy?.(effects!)
+          removeAll()
+        },
+      },
+      { label: 'Copy all effects', icon: <IconCopy size={14} />, disabled: !effects?.length, onSelect: () => onCopy?.(effects!) },
+      { label: 'Paste effects', icon: <IconClipboard size={14} />, disabled: !canPaste, onSelect: () => paste() },
+      {
+        label: allHidden ? 'Show all effects' : 'Hide all effects',
+        icon: allHidden ? <IconEye size={14} /> : <IconEyeOff size={14} />,
+        separator: true,
+        disabled: none,
+        onSelect: () => onChange((list) => list.map((e) => ({ ...e, hidden: !allHidden }))),
+      },
+      { label: 'Delete all effects', icon: <IconTrash size={14} />, separator: true, disabled: none, onSelect: removeAll },
+    ]
+  }
+
+  const contextEffect = context && context.index !== null ? effects?.[context.index] : undefined
+
   return (
+    <>
     <PropertySection
       id="effects"
       title="Effects"
+      revealKey={reveal}
+      onHeaderContextMenu={(ev) => openContext(ev, null)}
       action={
         <div className="fx-add" ref={addRef}>
           <button type="button" className="icon-btn" aria-label="Add effect" aria-haspopup="menu" aria-expanded={menu} title="Add effect" onClick={() => setMenu(!menu)}>
@@ -514,6 +612,7 @@ export function EffectsSection({ effects, onChange, onPreview, onGestureStart, o
               className={`fx-item${e.hidden ? ' hidden' : ''}${drag?.from === i ? ' dragging' : ''}${drag && drag.over === i && drag.from !== i ? ' over' : ''}`}
               aria-label={EFFECT_LABELS[e.type]}
               role="group"
+              onContextMenu={(ev) => openContext(ev, i)}
               onDragOver={(ev) => {
                 if (!drag) return
                 ev.preventDefault()
@@ -552,10 +651,7 @@ export function EffectsSection({ effects, onChange, onPreview, onGestureStart, o
                 >
                   {e.hidden ? <IconEyeOff size={14} /> : <IconEye size={14} />}
                 </button>
-                <button type="button" className="fx-remove" aria-label={`Remove ${EFFECT_LABELS[e.type]}`} title="Remove effect" onClick={() => {
-                  touchBorder(i)
-                  onChange((list) => list.filter((_, j) => j !== i))
-                }}>
+                <button type="button" className="fx-remove" aria-label={`Remove ${EFFECT_LABELS[e.type]}`} title="Remove effect" onClick={() => remove(i)}>
                   <IconTrash size={14} />
                 </button>
               </div>
@@ -565,5 +661,14 @@ export function EffectsSection({ effects, onChange, onPreview, onGestureStart, o
         </div>
       )}
     </PropertySection>
+    {context && (context.index === null || contextEffect) && (
+      <ContextMenu
+        x={context.x}
+        y={context.y}
+        items={context.index === null ? listItems() : effectItems(context.index, contextEffect!)}
+        onClose={() => setContext(null)}
+      />
+    )}
+    </>
   )
 }

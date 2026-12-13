@@ -350,6 +350,26 @@ describe('Layer editing and undo/redo', () => {
     expect(screen.queryByRole('group', { name: 'Blur' })).toBeNull()
   })
 
+  it('copies all effects to another layer, keeps them across selections, and undoes the paste', async () => {
+    render(<App />)
+    await insertImages(PNG('brick.png'), PNG('moss.png'))
+    await waitFor(() => expect(layerRows()).toHaveLength(2))
+    const rows = () => screen.getAllByRole('listitem')
+    await userEvent.click(rows()[0])
+    await userEvent.click(screen.getByRole('button', { name: 'Add effect' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Blur' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Effects section' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Copy all effects' }))
+    await userEvent.click(rows()[1])
+    expect(screen.queryByRole('group', { name: 'Blur' })).toBeNull()
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Effects section' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Paste effects' }))
+    expect(screen.getByRole('group', { name: 'Blur' })).toBeInTheDocument()
+    await userEvent.keyboard('{Meta>}z{/Meta}')
+    expect(screen.queryByRole('group', { name: 'Blur' })).toBeNull()
+    expect(layerRows()).toHaveLength(2)
+  })
+
   it('Replace color starts on the fallback green for an empty picture, and is undoable', async () => {
     await withLayer()
     await userEvent.click(screen.getByRole('button', { name: 'Add effect' }))

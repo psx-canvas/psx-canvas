@@ -19,6 +19,7 @@ Browser-based texture editor for PSX-style (low-res) textures. React 19 + TypeSc
 - `lib/autosaveStore.ts` + `lib/useAutosave.ts` – fallback copy in IndexedDB, restored on startup. Never counts as saving: `App` tracks `saved` (project object last written to a file) and `dirty = project !== saved`; untouched new projects are not autosaved.
 - `lib/importOptions.ts` – import dialog actions (order = number-key binding 1, 2, …).
 - `lib/gradient.ts` – linear gradients for shape fills (`ShapeData.gradient`; axis end points are fractions of the layer box, stops sorted with ends at 0/1). `ColorField` offers solid/gradient only when given `onGradient`; clipboard text for gradients is `psx-gradient:{json}`. Viewport draws the axis handles (`GradientHandles`) for the selected shape.
+- `lib/effectClipboard.ts` – pasting/duplicating effects (crop, skew and distort are one per layer; crop is image-only, skew/distort not for lines). Effects have their own clipboard in `App`; `EffectsSection` offers right-click menus on each effect and on the section header (bulk actions).
 - `components/Viewport.tsx` – canvas, zoom/pan, hit-testing, hover/selection outlines, resize handles, drag-to-move, text tool + inline `TextEditor`.
 - `components/Sidebar.tsx` (layer list: rename, visibility/lock, drag-reorder), `PropertiesPanel.tsx` (x/y/rotation/w/h/flip/opacity), `Toolbar.tsx` (menu bar), dialogs.
 

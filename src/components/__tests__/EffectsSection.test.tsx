@@ -446,3 +446,101 @@ describe('Replace color and Chroma key', () => {
     expect(screen.getByText(/colorful backdrop/)).toBeInTheDocument()
   })
 })
+
+describe('EffectsSection context menus', () => {
+  /** A harness that also holds the effect clipboard. */
+  function Clip({ initial = [], spy }: { initial?: Effect[]; spy: (e: Effect[]) => void }) {
+    const [list, setList] = useState<Effect[]>(initial)
+    const [clip, setClip] = useState<Effect[] | null>(null)
+    const apply = (edit: EffectsEdit) =>
+      setList((l) => {
+        const n = edit(l)
+        spy(n)
+        return n
+      })
+    return <EffectsSection effects={list} clipboard={clip} onCopy={setClip} onChange={apply} onPreview={apply} onGestureStart={() => {}} onGestureEnd={() => {}} />
+  }
+
+  const setup = (...types: Parameters<typeof makeEffect>[0][]) => {
+    let last: Effect[] = []
+    render(<Clip initial={types.map(makeEffect)} spy={(e) => (last = e)} />)
+    return () => last.map((e) => (e.hidden ? `${e.type}(hidden)` : e.type))
+  }
+  const onEffect = (name: string) => fireEvent.contextMenu(screen.getAllByRole('group', { name })[0])
+  const onHeader = () => fireEvent.contextMenu(screen.getByRole('button', { name: 'Effects section' }))
+  const pick = (name: string) => userEvent.click(screen.getByRole('menuitem', { name }))
+
+  it('copies and pastes one effect after the one clicked', async () => {
+    const list = setup('blur', 'noise')
+    onEffect('Blur')
+    expect(screen.getByRole('menuitem', { name: 'Paste' })).toBeDisabled()
+    await pick('Copy')
+    onEffect('Blur')
+    await pick('Paste')
+    expect(list()).toEqual(['blur', 'blur', 'noise'])
+  })
+
+  it('cuts, duplicates, hides and deletes a single effect', async () => {
+    const list = setup('blur', 'noise')
+    onEffect('Blur')
+    await pick('Duplicate')
+    expect(list()).toEqual(['blur', 'blur', 'noise'])
+    onEffect('Noise')
+    await pick('Cut')
+    expect(list()).toEqual(['blur', 'blur'])
+    onEffect('Blur')
+    await pick('Hide')
+    expect(list()).toEqual(['blur(hidden)', 'blur'])
+    onEffect('Blur')
+    await pick('Delete')
+    expect(list()).toEqual(['blur'])
+    onEffect('Blur')
+    await pick('Paste')
+    expect(list()).toEqual(['blur', 'noise'])
+  })
+
+  it('cannot duplicate crop, skew or distort', () => {
+    setup('skew')
+    onEffect('Skew')
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeDisabled()
+  })
+
+  it('bulk copies, hides, deletes and pastes from the header', async () => {
+    const list = setup('blur', 'noise')
+    onHeader()
+    await pick('Copy all effects')
+    onHeader()
+    await pick('Hide all effects')
+    expect(list()).toEqual(['blur(hidden)', 'noise(hidden)'])
+    onHeader()
+    await pick('Show all effects')
+    expect(list()).toEqual(['blur', 'noise'])
+    onHeader()
+    await pick('Delete all effects')
+    expect(list()).toEqual([])
+    onHeader()
+    expect(screen.getByRole('menuitem', { name: 'Copy all effects' })).toBeDisabled()
+    await pick('Paste effects')
+    expect(list()).toEqual(['blur', 'noise'])
+    onHeader()
+    await pick('Cut all effects')
+    expect(list()).toEqual([])
+  })
+
+  it('pasting from the header opens a collapsed section', async () => {
+    setup('blur')
+    onHeader()
+    await pick('Copy all effects')
+    await userEvent.click(screen.getByRole('button', { name: 'Effects section' }))
+    onHeader()
+    await pick('Paste effects')
+    expect(screen.getAllByRole('group', { name: 'Blur' })).toHaveLength(2)
+  })
+
+  it('leaves the colour swatch its own menu', () => {
+    setup('border')
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Border color' }))
+    expect(screen.getByRole('menuitem', { name: 'Copy color' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Duplicate' })).toBeNull()
+  })
+})

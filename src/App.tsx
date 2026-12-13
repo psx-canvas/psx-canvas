@@ -18,7 +18,7 @@ import type { ImportOptionId } from './lib/importOptions'
 import { isLine, type Layer, type LayerKind, type LayerPatch } from './lib/layers'
 import { isNoSkew, type SkewAngles } from './lib/skew'
 import { FULL_QUAD, sameQuad, type Quad } from './lib/distort'
-import { distortOf, hasDistort, withDistort, cropOf, FULL_CROP, hasSkew, skewOf as skewOfLayer, withSkew, isFullCrop, makeEffect, withCrop, type CropRect } from './lib/effects'
+import { distortOf, hasDistort, withDistort, cropOf, FULL_CROP, hasSkew, skewOf as skewOfLayer, withSkew, isFullCrop, makeEffect, withCrop, type CropRect, type Effect } from './lib/effects'
 import { makeShapeLayer, SHAPE_LABELS, type ShapeKind } from './lib/shapes'
 import { makeTextLayer, patchLayer, sameText, withText, withTextProps } from './lib/textLayer'
 import { applySelection, selectableIds, type SelectMode } from './lib/selection'
@@ -135,6 +135,8 @@ export default function App() {
   // What Copy/Cut last captured, plus where the right-click menu is open (`at` = texture point for "Paste here").
   const clipboard = useRef<LayerClipboard | null>(null)
   const [hasClipboard, setHasClipboard] = useState(false)
+  // Effects have their own clipboard, filled from the panel's effect menus.
+  const [effectClipboard, setEffectClipboard] = useState<Effect[] | null>(null)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; at: { x: number; y: number } | null; onLayer: boolean } | null>(null)
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
   const { pref: themePref, resolved: resolvedTheme, set: setTheme } = useTheme()
@@ -1130,7 +1132,7 @@ export default function App() {
         {hasSelection && <PropertiesPanel layers={selectedLayers} linked={keepProportions} onLinkedChange={setKeepProportions}
             onPreview={previewSelected} onBorderEdit={hideOutlineBriefly} onFillPickerOpen={setGradientEditing} cropping={!!cropEdit} onCrop={() => { endDistort(true); if (cropEdit) endCrop(true); else startCrop() }} onAddCrop={() => { endDistort(true); addCrop() }} skewing={!!skewEdit} onSkew={() => { endDistort(true); if (skewEdit) endSkew(true); else startSkew() }} onAddSkew={() => { endDistort(true); addSkew() }} distorting={!!distortEdit} onDistort={() => { endCrop(true); endSkew(true); if (distortEdit) endDistort(true); else startDistort() }} onAddDistort={() => { endCrop(true); endSkew(true); addDistort() }}
             onGestureStart={onDragStart}
-            onGestureEnd={onDragEnd} onChange={updateSelected} onReplaceImage={(id, file) => void replaceImage(id, file)} />}
+            onGestureEnd={onDragEnd} onChange={updateSelected} onReplaceImage={(id, file) => void replaceImage(id, file)} effectClipboard={effectClipboard} onCopyEffects={setEffectClipboard} />}
       </div>
       <input ref={uvInput} type="file" accept={UV_ACCEPT} multiple hidden onChange={pickFiles(loadUVLayer, false)} />
       <input

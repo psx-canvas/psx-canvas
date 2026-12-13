@@ -2,6 +2,8 @@ import { IconFlipHorizontal, IconFlipVertical, IconLock, IconLockOpen } from '@t
 import { cropBox, dominantLayerColor, fromCropBox, isLine, type Layer, type LayerPatch } from '../lib/layers'
 import { MIXED, commonValue, type Mixed } from '../lib/selection'
 import { EffectsSection, type EffectsEdit } from './EffectsSection'
+import { acceptsEffect } from '../lib/effectClipboard'
+import type { Effect } from '../lib/effects'
 import { ImageSection } from './ImageSection'
 import { NumberField } from './NumberField'
 import { PropertySection } from './PropertySection'
@@ -53,9 +55,12 @@ interface Props {
   onAddDistort?: () => void
   /** A new file was chosen (or dropped) for the selected image or UV layer's picture. */
   onReplaceImage?: (id: number, file: File) => void
+  /** Effects last copied or cut from any layer. */
+  effectClipboard?: Effect[] | null
+  onCopyEffects?: (effects: Effect[]) => void
 }
 
-export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, onFillPickerOpen, cropping = false, onCrop, onAddCrop, onSkew, skewing = false, onAddSkew, onDistort, distorting = false, onAddDistort, onReplaceImage }: Props) {
+export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, onFillPickerOpen, cropping = false, onCrop, onAddCrop, onSkew, skewing = false, onAddSkew, onDistort, distorting = false, onAddDistort, onReplaceImage, effectClipboard, onCopyEffects }: Props) {
   const layer = layers[0]
   // Text settings only touch the text layers in the selection.
   const textPatchFor = (patch: Partial<TextData>): LayerPatch => (l) => (l.text ? textPatch(l, patch) : null)
@@ -109,7 +114,7 @@ export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPr
   // Effects are edited as a list; with several layers they must match (ignoring ids) to be shown.
   const effectKey = (l: Layer) => JSON.stringify((l.effects ?? []).map(({ id: _id, ...rest }) => rest))
   const sharedEffects = commonValue(layers, effectKey) === MIXED ? null : (layer.effects ?? [])
-  const effectsPatch = (edit: EffectsEdit): LayerPatch => (l) => ({ effects: edit(l.effects ?? []) })
+  const effectsPatch = (edit: EffectsEdit): LayerPatch => (l) => ({ effects: edit(l.effects ?? [], l) })
   const opacity = shared((l) => Math.round(l.opacity * 100))
 
   return (
@@ -201,6 +206,9 @@ export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPr
         )}
         <EffectsSection
           effects={sharedEffects}
+          clipboard={effectClipboard}
+          onCopy={onCopyEffects}
+          accepts={(type) => layers.some((l) => acceptsEffect(l, type))}
           dominantColor={() => dominantLayerColor(layers)}
           onChange={(edit) => onChange(effectsPatch(edit))}
           onPreview={(edit) => onPreview(effectsPatch(edit))}
