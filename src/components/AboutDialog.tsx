@@ -1,8 +1,10 @@
+import { IconBrandGithub } from '@tabler/icons-react'
 import { useEffect, useRef } from 'react'
 
 export const AUTHOR_HANDLE = 'musa11971'
+export const REPO_URL = 'https://github.com/psx-canvas/psx-canvas'
 
-/** Small macOS-style "About" window: icon, name, version, author. Escape or clicking outside closes it. */
+/** Small macOS-style "About" window: icon, name, version, author, repo link. Escape or clicking outside closes it. */
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
 
@@ -27,6 +29,9 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           @{AUTHOR_HANDLE}
         </a>
       </p>
+      <a className="about-repo" href={REPO_URL} target="_blank" rel="noreferrer" aria-label="PSX Canvas on GitHub" title="View on GitHub">
+        <IconBrandGithub size={22} stroke={1.5} aria-hidden />
+      </a>
     </dialog>
   )
 }

@@ -12,6 +12,14 @@ describe('AboutDialog', () => {
     expect(screen.getByRole('link', { name: '@musa11971' })).toHaveAttribute('href', 'https://github.com/musa11971')
   })
 
+  it('links to the repository on GitHub with an icon', () => {
+    render(<AboutDialog onClose={() => {}} />)
+    const link = screen.getByRole('link', { name: 'PSX Canvas on GitHub' })
+    expect(link).toHaveAttribute('href', 'https://github.com/psx-canvas/psx-canvas')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link.querySelector('svg')).toBeInTheDocument()
+  })
+
   it('reports closing', () => {
     const onClose = vi.fn()
     render(<AboutDialog onClose={onClose} />)
