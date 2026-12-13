@@ -1,0 +1,60 @@
+name: Checks and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: site
+          path: dist
+
+  # A repo named psx-canvas.github.io is what gets the bare address, so the built site is pushed there.
+  # SITE_DEPLOY_KEY is the private half of a deploy key with write access on that repo.
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: psx-canvas/psx-canvas.github.io
+          ssh-key: ${{ secrets.SITE_DEPLOY_KEY }}
+          path: site
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
+      - name: Replace the published files
+        working-directory: site
+        run: |
+          rsync -a --delete --exclude .git --exclude README.md ../dist/ ./
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish ${GITHUB_REPOSITORY}@${GITHUB_SHA}"
+          git push
