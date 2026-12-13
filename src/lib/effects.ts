@@ -494,32 +494,66 @@ export function shadowPixels(img: { data: Uint8ClampedArray; width: number; heig
   }
 }
 
-/** Pixel offsets covered by a structuring element of radius `r` shaped like the line join. */
-function joinOffsets(r: number, join: BorderJoin): [number, number][] {
+/**
+ * The structuring element shaped like the line join, as one centred run per row: entry `dy + n` is the half-width
+ * of row `dy` (-1 = the row is empty).
+ */
+function joinRows(r: number, join: BorderJoin): number[] {
   const n = Math.ceil(r)
-  const out: [number, number][] = []
-  for (let dy = -n; dy <= n; dy++) {
-    for (let dx = -n; dx <= n; dx++) {
-      const ok = join === 'miter' ? true : join === 'round' ? dx * dx + dy * dy <= r * r : Math.abs(dx) + Math.abs(dy) <= r * 1.5
-      if (ok) out.push([dx, dy])
-    }
-  }
-  return out
+  return Array.from({ length: n * 2 + 1 }, (_, i) => {
+    const dy = i - n
+    let dx = n
+    while (dx >= 0 && !(join === 'miter' ? true : join === 'round' ? dx * dx + dy * dy <= r * r : dx + Math.abs(dy) <= r * 1.5)) dx--
+    return dx
+  })
 }
 
-/** Grows (max) or shrinks (min) a mask by the offsets; outside the image counts as empty. */
-function morph(a: Float32Array, W: number, H: number, offsets: [number, number][], grow: boolean): Float32Array {
+/**
+ * Max (grow) or min of every window of `2r + 1` samples along one line of `src`, outside counting as 0. Costs the
+ * same for any `r` (van Herk / Gil-Werman): each window is a block's suffix joined with the next block's prefix.
+ */
+function slide(src: Float32Array, dst: Float32Array, start: number, step: number, n: number, r: number, grow: boolean) {
+  const k = r * 2 + 1
+  const len = n + r * 2
+  const line = new Float32Array(len)
+  for (let i = 0; i < n; i++) line[i + r] = src[start + i * step]
+  const pick = grow ? Math.max : Math.min
+  const pre = new Float32Array(len)
+  const suf = new Float32Array(len)
+  for (let i = 0; i < len; i++) pre[i] = i % k === 0 ? line[i] : pick(pre[i - 1], line[i])
+  for (let i = len - 1; i >= 0; i--) suf[i] = i === len - 1 || i % k === k - 1 ? line[i] : pick(suf[i + 1], line[i])
+  for (let i = 0; i < n; i++) dst[start + i * step] = pick(suf[i], pre[i + k - 1])
+}
+
+/** Grows (max) or shrinks (min) a mask by the element; outside the image counts as empty. */
+function morph(a: Float32Array, W: number, H: number, rows: number[], grow: boolean): Float32Array {
+  const n = (rows.length - 1) / 2
   const out = new Float32Array(a.length)
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      let v = grow ? 0 : 1
-      for (const [dx, dy] of offsets) {
-        const sx = x + dx
-        const sy = y + dy
-        const s = sx < 0 || sy < 0 || sx >= W || sy >= H ? 0 : a[sy * W + sx]
-        v = grow ? Math.max(v, s) : Math.min(v, s)
+  const horizontal = (hw: number) => {
+    const t = new Float32Array(a.length)
+    for (let y = 0; y < H; y++) slide(a, t, y * W, 1, W, hw, grow)
+    return t
+  }
+  // A square (every row the same) splits into a horizontal pass and a vertical one.
+  if (rows.every((hw) => hw === n)) {
+    const t = horizontal(n)
+    for (let x = 0; x < W; x++) slide(t, out, x, W, H, n, grow)
+    return out
+  }
+  if (!grow) out.fill(1)
+  const passes = new Map<number, Float32Array>()
+  for (let dy = -n; dy <= n; dy++) {
+    const hw = rows[dy + n]
+    if (hw < 0) continue
+    let t = passes.get(hw)
+    if (!t) passes.set(hw, (t = horizontal(hw)))
+    for (let y = 0; y < H; y++) {
+      const sy = y + dy
+      for (let x = 0; x < W; x++) {
+        const s = sy < 0 || sy >= H ? 0 : t[sy * W + x]
+        const i = y * W + x
+        if (grow ? s > out[i] : s < out[i]) out[i] = s
       }
-      out[y * W + x] = v
     }
   }
   return out
@@ -537,8 +571,8 @@ export function outlinePixels(img: { data: Uint8ClampedArray; width: number; hei
   const w = Math.max(0, e.width)
   const grow = e.position === 'outside' ? w : e.position === 'center' ? Math.ceil(w / 2) : 0
   const shrink = e.position === 'inside' ? w : e.position === 'center' ? Math.floor(w / 2) : 0
-  const dil = grow > 0 ? morph(alpha, W, H, joinOffsets(grow, e.join), true) : alpha
-  const ero = shrink > 0 ? morph(alpha, W, H, joinOffsets(shrink, e.join), false) : alpha
+  const dil = grow > 0 ? morph(alpha, W, H, joinRows(grow, e.join), true) : alpha
+  const ero = shrink > 0 ? morph(alpha, W, H, joinRows(shrink, e.join), false) : alpha
   for (let i = 0; i < W * H; i++) {
     const ring = (dil[i] - ero[i]) * col.a
     if (ring <= 0) continue

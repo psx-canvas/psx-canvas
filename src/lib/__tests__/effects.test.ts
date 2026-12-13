@@ -482,3 +482,39 @@ describe('skew effect', () => {
     expect(r.canvas.height).toBe(40)
   })
 })
+
+describe('text border on large layers and wide borders', () => {
+  const image = (width: number, height: number, alpha: (i: number) => number) => {
+    const data = new Uint8ClampedArray(width * height * 4)
+    for (let i = 0; i < width * height; i++) data[i * 4 + 3] = alpha(i)
+    return { data, width, height }
+  }
+  const red = (e: Partial<BorderEffect>): BorderEffect => ({ ...(makeEffect('border') as BorderEffect), color: '#ff0000', ...e })
+
+  it('covers exactly the pixels within the join shape, for every join and width', () => {
+    const W = 17
+    const H = 11
+    const alpha = Array.from({ length: W * H }, (_, i) => ((i * 7919) % 13 < 3 ? 255 : 0))
+    for (const join of ['miter', 'round', 'bevel'] as const) {
+      for (const width of [1, 2, 3, 6, 25]) {
+        const img = image(W, H, (i) => alpha[i])
+        outlinePixels(img, red({ position: 'outside', width, join }))
+        const inShape = (dx: number, dy: number) =>
+          Math.abs(dx) <= width && Math.abs(dy) <= width && (join === 'miter' || (join === 'round' ? dx * dx + dy * dy <= width * width : Math.abs(dx) + Math.abs(dy) <= width * 1.5))
+        const expected = alpha.map((_, i) =>
+          alpha.some((a, j) => a > 0 && inShape((j % W) - (i % W), Math.floor(j / W) - Math.floor(i / W))) ? 255 : 0)
+        expect(Array.from({ length: W * H }, (_, i) => img.data[i * 4 + 3]), `${join} ${width}`).toEqual(expected)
+      }
+    }
+  })
+
+  it('outlines a large shape with a wide inside border quickly enough not to freeze the app', () => {
+    const img = image(1180, 620, () => 255)
+    const start = performance.now()
+    outlinePixels(img, red({ position: 'inside', width: 23, join: 'miter' }))
+    expect(performance.now() - start).toBeLessThan(1500)
+    // Red up to 23px from the edge, untouched further in.
+    expect(img.data[(300 * 1180 + 22) * 4]).toBe(255)
+    expect(img.data[(300 * 1180 + 23) * 4]).toBe(0)
+  })
+})
