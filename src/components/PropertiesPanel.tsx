@@ -1,5 +1,5 @@
 import { IconFlipHorizontal, IconFlipVertical, IconLock, IconLockOpen } from '@tabler/icons-react'
-import { cropBox, fromCropBox, isLine, type Layer, type LayerPatch } from '../lib/layers'
+import { cropBox, dominantLayerColor, fromCropBox, isLine, type Layer, type LayerPatch } from '../lib/layers'
 import { MIXED, commonValue, type Mixed } from '../lib/selection'
 import { EffectsSection, type EffectsEdit } from './EffectsSection'
 import { NumberField } from './NumberField'
@@ -43,9 +43,15 @@ interface Props {
   skewing?: boolean
   /** Adding the skew effect: also starts skew mode. */
   onAddSkew?: () => void
+  /** The distort effect's button: enters distort mode, or leaves it keeping the corners. */
+  onDistort?: () => void
+  /** Distort mode is on for the selected layer. */
+  distorting?: boolean
+  /** Adding the distort effect: also starts distort mode. */
+  onAddDistort?: () => void
 }
 
-export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, onFillPickerOpen, cropping = false, onCrop, onAddCrop, onSkew, skewing = false, onAddSkew }: Props) {
+export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, onFillPickerOpen, cropping = false, onCrop, onAddCrop, onSkew, skewing = false, onAddSkew, onDistort, distorting = false, onAddDistort }: Props) {
   const layer = layers[0]
   // Text settings only touch the text layers in the selection.
   const textPatchFor = (patch: Partial<TextData>): LayerPatch => (l) => (l.text ? textPatch(l, patch) : null)
@@ -182,6 +188,7 @@ export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPr
         )}
         <EffectsSection
           effects={sharedEffects}
+          dominantColor={() => dominantLayerColor(layers)}
           onChange={(edit) => onChange(effectsPatch(edit))}
           onPreview={(edit) => onPreview(effectsPatch(edit))}
           onGestureStart={onGestureStart}
@@ -195,6 +202,10 @@ export function PropertiesPanel({ layers, linked, onLinkedChange, onChange, onPr
           skewing={skewing}
           onSkew={onSkew}
           onAddSkew={onAddSkew}
+          canDistort={layers.length === 1 && !isLine(layer)}
+          distorting={distorting}
+          onDistort={onDistort}
+          onAddDistort={onAddDistort}
           textOnly={layers.every((l) => l.kind === 'text' || l.kind === 'shape')}
         />
       </div>

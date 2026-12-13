@@ -350,6 +350,26 @@ describe('Layer editing and undo/redo', () => {
     expect(screen.queryByRole('group', { name: 'Blur' })).toBeNull()
   })
 
+  it('Replace color starts on the fallback green for an empty picture, and is undoable', async () => {
+    await withLayer()
+    await userEvent.click(screen.getByRole('button', { name: 'Add effect' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Replace color' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Color to replace' }))
+    expect(screen.getByRole('textbox', { name: 'Hex' })).toHaveValue('14ff0e')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.keyboard('{Meta>}z{/Meta}')
+    expect(screen.queryByRole('group', { name: 'Replace color' })).toBeNull()
+  })
+
+  it('adding Chroma key is undoable', async () => {
+    await withLayer()
+    await userEvent.click(screen.getByRole('button', { name: 'Add effect' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Chroma key' }))
+    expect(screen.getByRole('group', { name: 'Chroma key' })).toBeInTheDocument()
+    await userEvent.keyboard('{Meta>}z{/Meta}')
+    expect(screen.queryByRole('group', { name: 'Chroma key' })).toBeNull()
+  })
+
   it('hides the selection outline briefly while a border effect is edited', async () => {
     render(<App />)
     await insertImages(PNG())
@@ -2034,5 +2054,101 @@ describe('Crop mode', () => {
     fireEvent.pointerMove(m, { clientX: x + 40, clientY: y + 4, pointerId: 3 })
     expect((screen.getByTestId('crop-rect') as HTMLElement).style.left).toBe('50%') // clamped at the right edge
     expect(keptWidth()).toBe('50%')
+  })
+})
+
+describe('Distort mode', () => {
+  const overlay = () => screen.queryByTestId('distort-overlay')
+  const button = () => screen.getByRole('button', { name: 'Distort' })
+  const effect = () => screen.queryByRole('group', { name: 'Distort' })
+  const outline = () => screen.getByTestId('distort-outline').getAttribute('points')
+  const field = (label: string) => Number((screen.getByText(label).closest('label')!.querySelector('input') as HTMLInputElement).value)
+  const FULL = '0,0 100,0 100,100 0,100'
+
+  async function addEffect(name: string) {
+    await userEvent.click(screen.getByRole('button', { name: 'Add effect' }))
+    await userEvent.click(screen.getByRole('menuitem', { name }))
+  }
+
+  async function withDistort() {
+    render(<App />)
+    await insertImages(PNG('pic.png'))
+    await waitFor(() => expect(layerRows()).toEqual(['pic']))
+    await addEffect('Distort')
+  }
+
+  /** Drags the top-left corner a quarter of the width to the right. */
+  function dragCorner() {
+    const x = field('X')
+    const y = field('Y')
+    const h = screen.getByTestId('distort-handle--1,-1')
+    fireEvent.pointerDown(h, { button: 0, clientX: x, clientY: y, pointerId: 1 })
+    fireEvent.pointerMove(h, { clientX: x + field('W') / 4, clientY: y, pointerId: 1 })
+    fireEvent.pointerUp(h, { pointerId: 1 })
+  }
+
+  it('keeps the dragged corners as one undo step, without changing the layer size', async () => {
+    await withDistort()
+    expect(overlay()).toBeInTheDocument()
+    expect(button()).toHaveAttribute('aria-pressed', 'true')
+    const size = [field('W'), field('H')]
+    dragCorner()
+    expect(outline()).not.toBe(FULL)
+    const dragged = outline()
+    await userEvent.click(button())
+    expect(overlay()).toBeNull()
+    expect([field('W'), field('H')]).toEqual(size)
+    await userEvent.click(button())
+    expect(outline()).toBe(dragged)
+    await userEvent.click(button())
+    await userEvent.keyboard('{Control>}z{/Control}') // the corners
+    await userEvent.click(button())
+    expect(outline()).toBe(FULL)
+    await userEvent.keyboard('{Control>}z{/Control}') // the effect itself (the mode ends with it)
+    expect(effect()).toBeNull()
+  })
+
+  it('Escape drops a just-added distort and Enter keeps it', async () => {
+    await withDistort()
+    dragCorner()
+    ;(document.activeElement as HTMLElement).blur()
+    await userEvent.keyboard('{Escape}')
+    expect(overlay()).toBeNull()
+    expect(effect()).toBeNull()
+    await addEffect('Distort')
+    dragCorner()
+    ;(document.activeElement as HTMLElement).blur()
+    await userEvent.keyboard('{Enter}')
+    expect(overlay()).toBeNull()
+    expect(effect()).toBeInTheDocument()
+  })
+
+  it('leaving without moving a corner removes the effect; Reset returns the corners', async () => {
+    await withDistort()
+    dragCorner()
+    await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(outline()).toBe(FULL)
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(effect()).toBeNull()
+  })
+
+  it('only one of distort, skew and crop mode is on at a time', async () => {
+    await withDistort()
+    dragCorner()
+    await addEffect('Skew')
+    expect(overlay()).toBeNull()
+    expect(screen.getByTestId('skew-overlay')).toBeInTheDocument()
+    expect(effect()).toBeInTheDocument()
+    await userEvent.click(button())
+    expect(screen.queryByTestId('skew-overlay')).toBeNull()
+    expect(overlay()).toBeInTheDocument()
+  })
+})
+
+describe('page zoom', () => {
+  it('cancels a pinch over the sidebar so the page does not scale', () => {
+    render(<App />)
+    const pinch = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 4 })
+    expect(document.querySelector('.sidebar')!.dispatchEvent(pinch)).toBe(false)
   })
 })

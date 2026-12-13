@@ -16,7 +16,8 @@ import { DEFAULT_TOOL, TOOLS, toolDef, type ToolId } from './lib/tools'
 import type { ImportOptionId } from './lib/importOptions'
 import { isLine, type Layer, type LayerKind, type LayerPatch } from './lib/layers'
 import { isNoSkew, type SkewAngles } from './lib/skew'
-import { cropOf, FULL_CROP, hasSkew, skewOf as skewOfLayer, withSkew, isFullCrop, makeEffect, withCrop, type CropRect } from './lib/effects'
+import { FULL_QUAD, sameQuad, type Quad } from './lib/distort'
+import { distortOf, hasDistort, withDistort, cropOf, FULL_CROP, hasSkew, skewOf as skewOfLayer, withSkew, isFullCrop, makeEffect, withCrop, type CropRect } from './lib/effects'
 import { makeShapeLayer, SHAPE_LABELS, type ShapeKind } from './lib/shapes'
 import { makeTextLayer, patchLayer, withText } from './lib/textLayer'
 import { applySelection, selectableIds, type SelectMode } from './lib/selection'
@@ -29,6 +30,7 @@ import { readAutosave } from './lib/autosaveStore'
 import { canPickFiles, deserializeProject, isProjectFile, pickProjectFile, PROJECT_EXT, saveProjectFile, type FileHandle } from './lib/projectFile'
 import { useAutosave } from './lib/useAutosave'
 import { useTheme } from './lib/theme'
+import { blockPageZoom } from './lib/pageZoom'
 import { IMAGE_ACCEPT, UV_ACCEPT, loadImageLayer, loadUVLayer } from './lib/uvLoader'
 
 const NAME_MAX = 24
@@ -99,6 +101,7 @@ export default function App() {
     outlineTimer.current = window.setTimeout(() => setOutlineHidden(false), OUTLINE_HIDE_MS)
   }, [])
   useEffect(() => () => window.clearTimeout(outlineTimer.current), [])
+  useEffect(() => blockPageZoom(), [])
   const [textTool, setTextTool] = useState(false)
   // Shape insert mode: the kind to draw next (mutually exclusive with the text tool).
   const [shapeTool, setShapeTool] = useState<ShapeKind | null>(null)
@@ -402,6 +405,58 @@ export default function App() {
     window.addEventListener('keydown', onEsc, true)
     return () => window.removeEventListener('keydown', onEsc, true)
   }, [cropEdit, endCrop])
+
+  // Distort mode: works like skew mode, on the four corners.
+  const [distortEdit, setDistortEdit] = useState<{ id: number; points: Quad; /** The effect was just added by starting distort mode. */ added?: boolean } | null>(null)
+  const startDistort = useCallback(() => {
+    const l = selectedLayers.length === 1 ? selectedLayers[0] : undefined
+    if (l && !isLine(l)) setDistortEdit({ id: l.id, points: distortOf(l) ?? FULL_QUAD })
+  }, [selectedLayers])
+  /** Adds the distort effect to the selected layer and starts distort mode on it. */
+  const addDistort = useCallback(() => {
+    const l = selectedLayers.length === 1 ? selectedLayers[0] : undefined
+    if (!l || isLine(l) || hasDistort(l)) return
+    commit((p) => ({ ...p, layers: p.layers.map((x) => (x.id === l.id ? { ...x, effects: [...(x.effects ?? []), makeEffect('distort')] } : x)) }))
+    setDistortEdit({ id: l.id, points: FULL_QUAD, added: true })
+  }, [selectedLayers, commit])
+  /** Leaves distort mode, keeping the corners (one undo step) or, with `keep` false, restoring the layer as it was. */
+  const endDistort = useCallback(
+    (keep: boolean) => {
+      if (!distortEdit) return
+      const { id, points, added } = distortEdit
+      setDistortEdit(null)
+      const before = project.layers.find((l) => l.id === id)
+      if (!before) return
+      const existing = before.effects?.find((e) => e.type === 'distort')
+      const apply = (q: Quad | null) => commit((p) => ({ ...p, layers: p.layers.map((l) => (l.id === id ? { ...l, effects: withDistort(l.effects, q) } : l)) }))
+      // An effect added only to start distort mode goes away again when cancelled or left undistorted.
+      if (!keep || sameQuad(points, FULL_QUAD)) {
+        if (existing && (added || keep)) apply(null)
+        return
+      }
+      if (existing?.type === 'distort' && sameQuad(existing.points, points)) return
+      apply(points)
+    },
+    [distortEdit, project.layers, commit],
+  )
+  // Selecting anything else (or deleting the layer) ends distort mode, keeping the corners.
+  useEffect(() => {
+    if (!distortEdit) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacts to selection changes made anywhere in the app
+    if (selection.length !== 1 || selection[0] !== distortEdit.id) endDistort(true)
+  }, [distortEdit, selection, project.layers, endDistort])
+  useEffect(() => {
+    if (!distortEdit) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target
+      if ((e.key !== 'Escape' && e.key !== 'Enter') || (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName))) return
+      e.stopImmediatePropagation()
+      endDistort(e.key === 'Enter')
+    }
+    // Capture phase, so it runs before the global Escape (which resets tools).
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [distortEdit, endDistort])
 
   // The stroke in progress: the layer as it is being drawn (its bitmap is private to the gesture, so segments are
   // painted onto it in place), what it was before (to spot a stroke that changed nothing) and the last pixel.
@@ -1016,7 +1071,7 @@ export default function App() {
           onContextMenu={(x, y, id) => openContextMenu(x, y, id, null)}
           onGroupContextMenu={groupContextMenu}
         />
-        <Viewport hideOutline={outlineHidden} showGradient={gradientEditing} project={view} selectedIds={selection} keepProportions={keepProportions} editingId={editingId} textTool={textTool} shapeTool={shapeTool} onShapeStart={placeShape} pencilTool={tool === 'pencil' || tool === 'eraser'} eraserTool={tool === 'eraser'} bucketTool={tool === 'bucket'} onBucketFill={bucketFill} eraseSize={tool === 'eraser' ? eraser.size : pencil.width} onPencilStart={pencilStart} onPencilMove={pencilMove} toolbox={<Toolbox tool={tool} onToolChange={chooseTool} pencil={pencil} onPencilChange={changePencil} eraser={eraser} onEraserChange={changeEraser} />} selectAllOnEdit={selectAllOnEdit} onPlaceText={placeText} onEditText={editText} onTextChange={changeText} onTextEnd={endTextEdit} onSelect={select} onExpandGroup={expandGroup} onSelectProject={selectProject} projectSelected={projectSel && !hasSelection} keepProjectProportions={keepProject} onResizeProject={resizeProjectLive} onContextMenu={openContextMenu} onDragStart={onDragStart} onDragLayer={onDragLayer} onDragEnd={onDragEnd} skewEdit={skewEdit} onSkewChange={(k) => setSkewEdit((s) => s && { ...s, ...k })} onSkewEnd={endSkew} cropEdit={cropEdit} onCropChange={(rect) => setCropEdit((c) => c && { ...c, rect })} onCropEnd={() => endCrop(true)} showRulers={showRulers} showGrid={showGrid} theme={resolvedTheme} />
+        <Viewport hideOutline={outlineHidden} showGradient={gradientEditing} project={view} selectedIds={selection} keepProportions={keepProportions} editingId={editingId} textTool={textTool} shapeTool={shapeTool} onShapeStart={placeShape} pencilTool={tool === 'pencil' || tool === 'eraser'} eraserTool={tool === 'eraser'} bucketTool={tool === 'bucket'} onBucketFill={bucketFill} eraseSize={tool === 'eraser' ? eraser.size : pencil.width} onPencilStart={pencilStart} onPencilMove={pencilMove} toolbox={<Toolbox tool={tool} onToolChange={chooseTool} pencil={pencil} onPencilChange={changePencil} eraser={eraser} onEraserChange={changeEraser} />} selectAllOnEdit={selectAllOnEdit} onPlaceText={placeText} onEditText={editText} onTextChange={changeText} onTextEnd={endTextEdit} onSelect={select} onExpandGroup={expandGroup} onSelectProject={selectProject} projectSelected={projectSel && !hasSelection} keepProjectProportions={keepProject} onResizeProject={resizeProjectLive} onContextMenu={openContextMenu} onDragStart={onDragStart} onDragLayer={onDragLayer} onDragEnd={onDragEnd} skewEdit={skewEdit} onSkewChange={(k) => setSkewEdit((s) => s && { ...s, ...k })} onSkewEnd={endSkew} distortEdit={distortEdit} onDistortChange={(points) => setDistortEdit((d) => d && { ...d, points })} onDistortEnd={endDistort} cropEdit={cropEdit} onCropChange={(rect) => setCropEdit((c) => c && { ...c, rect })} onCropEnd={() => endCrop(true)} showRulers={showRulers} showGrid={showGrid} theme={resolvedTheme} />
         {projectSel && !hasSelection && (
           <ProjectPanel project={project} linked={keepProject} onLinkedChange={setKeepProject}
             onChange={projectChange} onPreview={projectPreview}
@@ -1024,7 +1079,7 @@ export default function App() {
             exportFlash={exportFlash} onError={setError} />
         )}
         {hasSelection && <PropertiesPanel layers={selectedLayers} linked={keepProportions} onLinkedChange={setKeepProportions}
-            onPreview={previewSelected} onBorderEdit={hideOutlineBriefly} onFillPickerOpen={setGradientEditing} cropping={!!cropEdit} onCrop={() => (cropEdit ? endCrop(true) : startCrop())} onAddCrop={addCrop} skewing={!!skewEdit} onSkew={() => (skewEdit ? endSkew(true) : startSkew())} onAddSkew={addSkew}
+            onPreview={previewSelected} onBorderEdit={hideOutlineBriefly} onFillPickerOpen={setGradientEditing} cropping={!!cropEdit} onCrop={() => { endDistort(true); if (cropEdit) endCrop(true); else startCrop() }} onAddCrop={() => { endDistort(true); addCrop() }} skewing={!!skewEdit} onSkew={() => { endDistort(true); if (skewEdit) endSkew(true); else startSkew() }} onAddSkew={() => { endDistort(true); addSkew() }} distorting={!!distortEdit} onDistort={() => { endCrop(true); endSkew(true); if (distortEdit) endDistort(true); else startDistort() }} onAddDistort={() => { endCrop(true); endSkew(true); addDistort() }}
             onGestureStart={onDragStart}
             onGestureEnd={onDragEnd} onChange={updateSelected} />}
       </div>

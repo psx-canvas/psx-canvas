@@ -19,6 +19,8 @@ interface Props {
   /** `#rrggbb` or `#rrggbbaa`. */
   value: string
   disabled?: boolean
+  /** While the colour is fully transparent, picking one (area, hue, hex, RGB, eyedropper) also makes it opaque. */
+  opaqueOnPick?: boolean
   /** The selected layers have different colours: the swatch shows "…" instead of a colour. */
   mixed?: boolean
   label?: string
@@ -68,7 +70,7 @@ function useDrag(onMove: (x: number, y: number) => void, onStart: () => void, on
 }
 
 /** Swatch button that opens a colour popover (saturation/brightness area, hue and alpha sliders, hex and RGBA fields). */
-export function ColorField({ value: solidValue, disabled, mixed: solidMixed, label = 'Text color', onLive, onCommit, onGestureStart, onGestureEnd, gradient, onGradient, onOpenChange }: Props) {
+export function ColorField({ value: solidValue, disabled, mixed: solidMixed, label = 'Text color', onLive, onCommit, onGestureStart, onGestureEnd, gradient, onGradient, onOpenChange, opaqueOnPick }: Props) {
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
@@ -111,6 +113,8 @@ export function ColorField({ value: solidValue, disabled, mixed: solidMixed, lab
     onGestureEnd(dragChanged.current)
     dragChanged.current = false
   }
+  /** The alpha a newly picked colour gets. */
+  const pickAlpha = opaqueOnPick && rgba.a === 0 ? 1 : rgba.a
   const setFrom = (h: HSV, a: number, live: boolean) => {
     setHsv(h)
     emit(hsvToRgb(h, a), live)
@@ -150,8 +154,8 @@ export function ColorField({ value: solidValue, disabled, mixed: solidMixed, lab
     }
   }, [open])
 
-  const area = useDrag((x, y) => setFrom({ ...hsv, s: x, v: 1 - y }, rgba.a, true), onGestureStart, endDrag)
-  const hue = useDrag((x) => setFrom({ ...hsv, h: Math.min(359.99, x * 360) }, rgba.a, true), onGestureStart, endDrag)
+  const area = useDrag((x, y) => setFrom({ ...hsv, s: x, v: 1 - y }, pickAlpha, true), onGestureStart, endDrag)
+  const hue = useDrag((x) => setFrom({ ...hsv, h: Math.min(359.99, x * 360) }, pickAlpha, true), onGestureStart, endDrag)
   const alpha = useDrag((x) => setFrom(hsv, Math.round(x * 100) / 100, true), onGestureStart, endDrag)
 
   const copyColor = async () => {
@@ -279,7 +283,7 @@ export function ColorField({ value: solidValue, disabled, mixed: solidMixed, lab
                 try {
                   const { sRGBHex } = await new Dropper!().open()
                   const c = parseHex(sRGBHex)
-                  if (c) setRgba({ ...c, a: rgba.a })
+                  if (c) setRgba({ ...c, a: pickAlpha })
                 } catch {
                   /* cancelled */
                 }
@@ -300,7 +304,7 @@ export function ColorField({ value: solidValue, disabled, mixed: solidMixed, lab
                   const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0
                   if (!d) return
                   e.preventDefault()
-                  setFrom({ ...hsv, h: (hsv.h + d * (e.shiftKey ? 10 : 1) + 360) % 360 }, rgba.a, false)
+                  setFrom({ ...hsv, h: (hsv.h + d * (e.shiftKey ? 10 : 1) + 360) % 360 }, pickAlpha, false)
                 }}
                 {...hue}
               >
@@ -331,9 +335,9 @@ export function ColorField({ value: solidValue, disabled, mixed: solidMixed, lab
             </span>
           </div>
           <div className="cp-fields">
-            <HexField value={solid.slice(1)} onCommit={(c) => setRgba({ ...c, a: c.a === 1 ? rgba.a : c.a })} />
+            <HexField value={solid.slice(1)} onCommit={(c) => setRgba({ ...c, a: c.a === 1 ? pickAlpha : c.a })} />
             {(['r', 'g', 'b'] as const).map((ch) => (
-              <CpNumber key={ch} label={ch.toUpperCase()} value={rgba[ch]} max={255} onCommit={(n) => setRgba({ ...rgba, [ch]: n })} />
+              <CpNumber key={ch} label={ch.toUpperCase()} value={rgba[ch]} max={255} onCommit={(n) => setRgba({ ...rgba, [ch]: n, a: pickAlpha })} />
             ))}
             <CpNumber label="Alpha" value={Math.round(rgba.a * 100)} max={100} onCommit={(n) => setRgba({ ...rgba, a: n / 100 })} />
           </div>

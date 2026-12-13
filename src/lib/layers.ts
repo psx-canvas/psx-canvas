@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { renderEffects, type Effect } from './effects'
+import { dominantColor } from './replaceColor'
 import { effectRect, sizeForRect } from './skew'
 import type { ShapeData } from './shapes'
 import type { TextData } from './textLayer'
@@ -228,6 +229,19 @@ export function layerIntersectsRect(l: Layer, ax: number, ay: number, bx: number
 /** The layer's effect-processed bitmap (cached inside `renderEffects`, independent of position/rotation/opacity). */
 const withEffects = (l: Layer) =>
   l.effects?.length ? renderEffects(l.canvas, l.w, l.h, l.flipX, l.flipY, l.effects, l.kind === 'text' || l.kind === 'shape') : null
+
+/**
+ * The most common colour in the layers as they currently look (effects included, so a new effect at the end of the
+ * list picks from what it will actually receive), or null when there is nothing but transparency.
+ */
+export function dominantLayerColor(layers: Layer[]): string | null {
+  return dominantColor(
+    layers.map((l) => {
+      const c = withEffects(l)?.canvas ?? l.canvas
+      return c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
+    }),
+  )
+}
 
 /** A layer's effect bitmap at a given size, kept to stand in for the real thing while the layer is being resized. */
 export interface EffectSnapshot {

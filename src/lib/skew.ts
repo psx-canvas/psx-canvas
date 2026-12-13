@@ -26,11 +26,12 @@ export function shearRect(r: Rect, s: SkewAngles, exact = false): Rect {
 
 /**
  * The area a layer's crop and skew effects leave it with, applied in list order, as a rectangle around the layer
- * box's centre: a crop keeps its part of the layer box, a skew takes the bounds of what the shear makes of it.
- * Null when neither is active. With `before`, only the effects ahead of that one count (the input of that effect).
+ * box's centre: a crop keeps its part of the layer box, a skew takes the bounds of what the shear makes of it, and a
+ * distort fills the whole box again. Null when the area is left as the plain box. With `before`, only the effects ahead of that one count (the input of that effect).
  */
 export function effectRect(l: { w: number; h: number; effects?: Effect[] }, before?: Effect, exact = false): Rect | null {
-  let r: Rect = { x0: -l.w / 2, y0: -l.h / 2, x1: l.w / 2, y1: l.h / 2 }
+  const full: Rect = { x0: -l.w / 2, y0: -l.h / 2, x1: l.w / 2, y1: l.h / 2 }
+  let r = full
   let changed = false
   for (const e of l.effects ?? []) {
     if (e === before) break
@@ -44,6 +45,9 @@ export function effectRect(l: { w: number; h: number; effects?: Effect[] }, befo
     } else if (e.type === 'skew') {
       r = shearRect(r, e, exact)
       changed = true
+    } else if (e.type === 'distort') {
+      r = full
+      changed = false
     }
   }
   return changed ? { x0: clean(r.x0), y0: clean(r.y0), x1: clean(r.x1), y1: clean(r.y1) } : null

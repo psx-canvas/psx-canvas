@@ -1,4 +1,7 @@
 import { ditherPixels, grayscalePixels, invertPixels, noisePixels, pixelatePixels, posterizePixels, sharpenPixels, type DitherMode } from './filters'
+import { DEFAULT_REPLACE_TO, DEFAULT_TOLERANCE, FALLBACK_REPLACE_FROM, replaceColorPixels } from './replaceColor'
+import { chromaKeyPixels, DEFAULT_KEY_COLOR, DEFAULT_KEY_RANGE, DEFAULT_KEY_SOFTNESS } from './chromaKey'
+import { FULL_QUAD, isFullQuad, isValidQuad, warpPixels, type Quad } from './distort'
 
 export type { DitherMode }
 
@@ -101,6 +104,15 @@ export interface CropEffect extends FilterBase { type: 'crop'; x: number; y: num
 export interface SkewEffect extends FilterBase { type: 'skew'; x: number; y: number }
 export const MAX_SKEW = 60
 
+/** Straightens the area between four corners (fractions of the layer box) into the whole box. Edited on the canvas. */
+export interface DistortEffect extends FilterBase { type: 'distort'; points: Quad }
+
+/** Swaps the colours close to `from` for `to`; `amount` = tolerance, 0–100. */
+export interface ReplaceColorEffect extends FilterBase { type: 'replaceColor'; from: string; to: string; amount: number }
+
+/** Removes a tinted backdrop (green screen). `amount` = range 0–100, `softness` 0–100, `spill` = remove the colour cast. */
+export interface ChromaKeyEffect extends FilterBase { type: 'chromaKey'; color: string; amount: number; softness: number; spill: boolean }
+
 export type Effect =
   | BlurEffect
   | BorderEffect
@@ -115,6 +127,9 @@ export type Effect =
   | SharpenEffect
   | CropEffect
   | SkewEffect
+  | DistortEffect
+  | ReplaceColorEffect
+  | ChromaKeyEffect
 export type EffectType = Effect['type']
 
 export const EFFECT_LABELS: Record<EffectType, string> = {
@@ -129,11 +144,14 @@ export const EFFECT_LABELS: Record<EffectType, string> = {
   posterize: 'Posterize',
   dither: 'Dither',
   invert: 'Invert',
+  replaceColor: 'Replace color',
+  chromaKey: 'Chroma key',
   grayscale: 'Grayscale',
   noise: 'Noise',
   sharpen: 'Sharpen',
   crop: 'Crop',
   skew: 'Skew',
+  distort: 'Distort',
 }
 export const DITHER_MODES: { id: DitherMode; label: string }[] = [
   { id: 'ordered', label: 'Ordered (Bayer)' },
@@ -145,7 +163,7 @@ export const BLUR_MODES: { id: BlurMode; label: string }[] = [
   { id: 'zoom', label: 'Zoom blur' },
 ]
 /** Effects offered in the "add effect" menu. */
-export const EFFECT_TYPES: EffectType[] = ['blur', 'border', 'shadow', 'hue', 'saturation', 'brightness', 'contrast', 'pixelate', 'posterize', 'dither', 'invert', 'grayscale', 'noise', 'sharpen', 'crop', 'skew']
+export const EFFECT_TYPES: EffectType[] = ['blur', 'border', 'shadow', 'hue', 'saturation', 'brightness', 'contrast', 'pixelate', 'posterize', 'dither', 'invert', 'grayscale', 'replaceColor', 'chromaKey', 'noise', 'sharpen', 'crop', 'skew', 'distort']
 
 let nextEffectId = 1
 
@@ -188,6 +206,24 @@ export function withSkew(effects: Effect[] | undefined, angles: { x: number; y: 
   return list.map((e, i) => (i === at ? ({ ...e, x: angles.x, y: angles.y, hidden: false } as SkewEffect) : e))
 }
 
+export const hasDistort = (l: { effects?: Effect[] }) => !!l.effects?.some((e) => e.type === 'distort')
+
+/** The corners of the layer's visible distort effect, or null when it is not distorted. */
+export function distortOf(l: { effects?: Effect[] }): Quad | null {
+  let found: Quad | null = null
+  for (const e of l.effects ?? []) if (e.type === 'distort' && isActive(e)) found = e.points
+  return found
+}
+
+/** The effect list with its distort set to `points` (added, updated in place, or removed when nothing is distorted). */
+export function withDistort(effects: Effect[] | undefined, points: Quad | null): Effect[] {
+  const list = effects ?? []
+  if (!points || isFullQuad(points)) return list.filter((e) => e.type !== 'distort')
+  const at = list.findIndex((e) => e.type === 'distort')
+  if (at < 0) return [...list, { ...makeEffect('distort'), points } as DistortEffect]
+  return list.map((e, i) => (i === at ? ({ ...e, points, hidden: false } as DistortEffect) : e))
+}
+
 export function makeEffect(type: EffectType): Effect {
   const id = nextEffectId++
   if (type === 'blur') return { id, type, mode: 'gaussian', amount: 50 }
@@ -196,10 +232,13 @@ export function makeEffect(type: EffectType): Effect {
   if (type === 'posterize') return { id, type, amount: 4 }
   if (type === 'dither') return { id, type, mode: 'ordered', amount: 4 }
   if (type === 'invert') return { id, type }
+  if (type === 'replaceColor') return { id, type, from: FALLBACK_REPLACE_FROM, to: DEFAULT_REPLACE_TO, amount: DEFAULT_TOLERANCE }
   if (type === 'grayscale') return { id, type, amount: 100 }
   if (type === 'noise') return { id, type, amount: 25, mono: true }
+  if (type === 'chromaKey') return { id, type, color: DEFAULT_KEY_COLOR, amount: DEFAULT_KEY_RANGE, softness: DEFAULT_KEY_SOFTNESS, spill: true }
   if (type === 'skew') return { id, type, x: 0, y: 0 }
   if (type === 'crop') return { id, type, ...FULL_CROP }
+  if (type === 'distort') return { id, type, points: FULL_QUAD }
   if (type === 'sharpen') return { id, type, amount: 50 }
   if (type === 'shadow') return { id, type, color: '#00000080', x: 0, y: 2, blur: 4, spread: 0, inner: false }
   return { id, type, enabled: true, color: '#000000', position: 'center', width: 1, cap: 'butt', join: 'miter', dash: 0, gap: 0 }
@@ -229,10 +268,11 @@ export function isActive(e: Effect): boolean {
   if (e.hidden) return false
   switch (e.type) {
     case 'border': return e.enabled && e.width > 0
-    case 'shadow': case 'posterize': case 'dither': case 'invert': return true
+    case 'shadow': case 'posterize': case 'dither': case 'invert': case 'replaceColor': case 'chromaKey': return true
     case 'pixelate': return e.amount > 1
     case 'crop': return !isFullCrop(e)
     case 'skew': return e.x !== 0 || e.y !== 0
+    case 'distort': return isValidQuad(e.points) && !isFullQuad(e.points) // (a file may hold anything)
     default: return e.amount !== 0 // blur, adjustments, grayscale, noise, sharpen
   }
 }
@@ -566,10 +606,12 @@ function processPixels(e: Effect, img: ImageData, pad: number, region: PixelRegi
     case 'posterize': return posterizePixels(img, e.amount)
     case 'dither': return ditherPixels(img, e.mode, e.amount, pad, pad)
     case 'invert': return invertPixels(img)
+    case 'replaceColor': return replaceColorPixels(img, e.from, e.to, e.amount)
+    case 'chromaKey': return chromaKeyPixels(img, e.color, e.amount, e.softness, e.spill)
     case 'grayscale': return grayscalePixels(img, e.amount)
     case 'noise': return noisePixels(img, e.amount, e.mono, pad, pad)
     case 'sharpen': return sharpenPixels(img, e.amount)
-    case 'crop': case 'skew': return
+    case 'crop': case 'skew': case 'distort': return
     default: return adjustPixels(img, e.type, e.amount)
   }
 }
@@ -586,6 +628,16 @@ function applyEffect(e: Effect, input: HTMLCanvasElement, inPad: number, w: numb
     ctx.translate(c, d)
     ctx.transform(1, skewTan(e.y), skewTan(e.x), 1, 0, 0)
     ctx.translate(-c, -d)
+  }
+  if (e.type === 'distort') {
+    // Only the layer box is warped (earlier padding is left behind), and it comes out filling the box.
+    const W = Math.max(1, Math.round(w))
+    const H = Math.max(1, Math.round(h))
+    const src = input.getContext('2d')!.getImageData(inPad, inPad, W, H)
+    const out = ctx.createImageData(W, H)
+    warpPixels(src.data, out.data, W, H, e.points)
+    ctx.putImageData(out, pad, pad)
+    return { effect: e, canvas, pad }
   }
   ctx.drawImage(input, pad - inPad, pad - inPad)
   if (e.type === 'skew') ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -669,6 +721,8 @@ export function renderEffects(
     let box: CropRect = FULL_CROP
     for (let j = 0; j < k; j++) {
       const c = active[j]
+      // A distort fills the whole box again.
+      if (c.type === 'distort') box = FULL_CROP
       if (c.type !== 'crop') continue
       const x0 = Math.max(box.x, c.x), y0 = Math.max(box.y, c.y)
       const x1 = Math.min(box.x + box.w, c.x + c.w), y1 = Math.min(box.y + box.h, c.y + c.h)

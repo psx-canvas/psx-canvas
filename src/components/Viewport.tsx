@@ -9,8 +9,10 @@ import { isSelectable, type SelectMode } from '../lib/selection'
 import { clickBox, constrainLineEnd, lineBox, makeShapeData, shapeBox, type ShapeKind } from '../lib/shapes'
 import { CropOverlay } from './CropOverlay'
 import { SkewOverlay } from './SkewOverlay'
+import { DistortOverlay } from './DistortOverlay'
+import { FULL_QUAD, type Quad } from '../lib/distort'
 import { effectRect, type SkewAngles } from '../lib/skew'
-import { withSkew, type CropRect } from '../lib/effects'
+import { withSkew, type CropRect, type Effect } from '../lib/effects'
 import { RULER_SIZE, Rulers } from './Rulers'
 import { ShapeIcon } from './ShapeIcon'
 import { TextEditor } from './TextEditor'
@@ -123,20 +125,30 @@ interface Props {
   onSkewChange?: (skew: SkewAngles) => void
   /** Leaves skew mode, applying the skew (`true`) or dropping it. */
   onSkewEnd?: (apply: boolean) => void
+  /** Distort mode: the layer is drawn without its distort, with these corners to drag on top. */
+  distortEdit?: { id: number; points: Quad } | null
+  onDistortChange?: (points: Quad) => void
+  /** Leaves distort mode, applying the corners (`true`) or dropping them. */
+  onDistortEnd?: (apply: boolean) => void
   showRulers: boolean
   showGrid: boolean
   theme: string
 }
 
-/** A layer as it is drawn right now: whole while cropping it, sheared while skewing it. */
-const shownLayer = (l: Layer, cropId: number | undefined, skew: ({ id: number } & SkewAngles) | null): Layer =>
-  cropId === l.id ? withoutCrop(l) : skew?.id === l.id ? { ...l, effects: withSkew(l.effects, skew) } : l
+/** A layer as it is drawn right now: whole while cropping or distorting it, sheared while skewing it. */
+const shownLayer = (l: Layer, cropId: number | undefined, skew: ({ id: number } & SkewAngles) | null, distortId?: number): Layer => {
+  if (cropId === l.id) return without(l, 'crop', ['skew', 'distort'])
+  if (distortId === l.id) return without(l, 'distort', ['crop', 'skew'])
+  return skew?.id === l.id ? without({ ...l, effects: withSkew(l.effects, skew) }, null, ['distort'], 'skew') : l
+}
 
-/** The layer as drawn in crop mode: its crop effects are left out so the whole picture shows. */
-const withoutCrop = (l: Layer): Layer => {
-  const at = l.effects?.findIndex((e) => e.type === 'crop') ?? -1
-  // A skew after the crop would shear the picture the crop rectangle is drawn on, so it is left out as well.
-  return at < 0 ? l : { ...l, effects: l.effects!.filter((e, i) => e.type !== 'crop' && !(e.type === 'skew' && i > at)) }
+/**
+ * The layer with the effects being edited (`own`) left out, and also those of the `later` types that come after the
+ * edited one (`after`), since they would move the picture the handles are drawn on.
+ */
+const without = (l: Layer, own: Effect['type'] | null, later: Effect['type'][], after = own): Layer => {
+  const at = l.effects?.findIndex((e) => e.type === after) ?? -1
+  return at < 0 ? l : { ...l, effects: l.effects!.filter((e, i) => e.type !== own && !(i > at && later.includes(e.type))) }
 }
 
 /**
@@ -226,7 +238,7 @@ function GradientHandles({ layer, view, toTexture, onDragStart, onDragLayer, onD
   )
 }
 
-export function Viewport({ project, hideOutline, showGradient = false, selectedIds, keepProportions, editingId, textTool, onPlaceText, shapeTool = null, onShapeStart, pencilTool = false, eraserTool = false, eraseSize = 1, bucketTool = false, onBucketFill, onPencilStart, onPencilMove, toolbox, onEditText, onTextChange, onTextEnd, selectAllOnEdit, onSelect, onExpandGroup, onSelectProject, projectSelected, keepProjectProportions = true, onResizeProject, onContextMenu, onDragStart, onDragLayer, onDragEnd, cropEdit = null, onCropChange, onCropEnd, skewEdit = null, onSkewChange, onSkewEnd, showRulers, showGrid, theme }: Props) {
+export function Viewport({ project, hideOutline, showGradient = false, selectedIds, keepProportions, editingId, textTool, onPlaceText, shapeTool = null, onShapeStart, pencilTool = false, eraserTool = false, eraseSize = 1, bucketTool = false, onBucketFill, onPencilStart, onPencilMove, toolbox, onEditText, onTextChange, onTextEnd, selectAllOnEdit, onSelect, onExpandGroup, onSelectProject, projectSelected, keepProjectProportions = true, onResizeProject, onContextMenu, onDragStart, onDragLayer, onDragEnd, cropEdit = null, onCropChange, onCropEnd, skewEdit = null, onSkewChange, onSkewEnd, distortEdit = null, onDistortChange, onDistortEnd, showRulers, showGrid, theme }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 })
@@ -309,10 +321,10 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
       ctx.fillStyle = project.background.color
       ctx.fillRect(0, 0, project.width, project.height)
     }
-    for (const l of paintOrder(project.layers, cropEdit?.id ?? skewEdit?.id)) {
-      if (l.visible && l.id !== editingId) drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit), resizeSnap?.id === l.id ? resizeSnap.snap : undefined)
+    for (const l of paintOrder(project.layers, cropEdit?.id ?? skewEdit?.id ?? distortEdit?.id)) {
+      if (l.visible && l.id !== editingId) drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit, distortEdit?.id), resizeSnap?.id === l.id ? resizeSnap.snap : undefined)
     }
-  }, [project.id, project.width, project.height, project.layers, project.background, editingId, resizeSnap, cropEdit?.id, skewEdit])
+  }, [project.id, project.width, project.height, project.layers, project.background, editingId, resizeSnap, cropEdit?.id, skewEdit, distortEdit?.id])
 
   // Layers lying completely outside the texture (e.g. reference images) are drawn on the workspace around it.
   // Once any part overlaps the texture they are drawn only inside it (above), so the outside part stays hidden.
@@ -323,11 +335,11 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
     ctx.clearRect(0, 0, size.w, size.h)
     ctx.setTransform(view.zoom, 0, 0, view.zoom, view.x, view.y)
     ctx.imageSmoothingEnabled = false
-    for (const l of paintOrder(project.layers, cropEdit?.id ?? skewEdit?.id)) {
+    for (const l of paintOrder(project.layers, cropEdit?.id ?? skewEdit?.id ?? distortEdit?.id)) {
       if (!l.visible || l.id === editingId || layerIntersectsRect(l, 0, 0, project.width, project.height)) continue
-      drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit), resizeSnap?.id === l.id ? resizeSnap.snap : undefined)
+      drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit, distortEdit?.id), resizeSnap?.id === l.id ? resizeSnap.snap : undefined)
     }
-  }, [project.width, project.height, project.layers, editingId, resizeSnap, view, size, cropEdit?.id, skewEdit])
+  }, [project.width, project.height, project.layers, editingId, resizeSnap, view, size, cropEdit?.id, skewEdit, distortEdit?.id])
 
   // Track the viewport size so the rulers can match it.
   useLayoutEffect(() => {
@@ -477,6 +489,8 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
     } else if (skewEdit && e.button === 0) {
       // Skew mode: a press anywhere outside the handles (they handle their own) applies the skew.
       onSkewEnd?.(true)
+    } else if (distortEdit && e.button === 0) {
+      onDistortEnd?.(true)
     } else if (cropEdit && e.button === 0) {
       // Crop mode: a press anywhere outside the crop area (the overlay handles its own) leaves it.
       onCropEnd?.()
@@ -880,10 +894,10 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
               ))}
             </div>
           )}
-          {!cropEdit && !skewEdit && hovered && !selectedIds.includes(hovered.id) && highlight(hovered, 'hover', 'selection-outline hover')}
+          {!cropEdit && !skewEdit && !distortEdit && hovered && !selectedIds.includes(hovered.id) && highlight(hovered, 'hover', 'selection-outline hover')}
           {marqueeHighlight.map((l) => highlight(l, `hit${l.id}`, 'selection-outline hover'))}
-          {!hideOutline && !cropEdit && !skewEdit && selectedLayers.length > 1 && selectedLayers.map((l) => highlight(l, `sel${l.id}`, 'selection-outline'))}
-          {selected && !hideOutline && !cropEdit && !skewEdit && (() => {
+          {!hideOutline && !cropEdit && !skewEdit && !distortEdit && selectedLayers.length > 1 && selectedLayers.map((l) => highlight(l, `sel${l.id}`, 'selection-outline'))}
+          {selected && !hideOutline && !cropEdit && !skewEdit && !distortEdit && (() => {
             const sb = cropBox(selected)
             return (
             <div
@@ -938,7 +952,7 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
             if (!l) return null
             const fx = l.effects?.find((e) => e.type === 'skew')
             const input = effectRect(l, fx) ?? { x0: -l.w / 2, y0: -l.h / 2, x1: l.w / 2, y1: l.h / 2 }
-            const bounds = effectRect({ w: l.w, h: l.h, effects: withSkew(l.effects, skewEdit) }) ?? input
+            const bounds = effectRect(shownLayer(l, undefined, skewEdit)) ?? input
             return <SkewOverlay layer={l} skew={skewEdit} input={input} bounds={bounds} view={view} toTexture={toTexture} onChange={(k) => onSkewChange?.(k)} />
           })()}
           {skewEdit && (
@@ -947,6 +961,18 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
               <button type="button" onClick={() => onSkewChange?.({ x: 0, y: 0 })}>Reset</button>
               <button type="button" onClick={() => onSkewEnd?.(false)}>Cancel</button>
               <button type="button" className="primary" onClick={() => onSkewEnd?.(true)}>Apply</button>
+            </div>
+          )}
+          {distortEdit && (() => {
+            const l = project.layers.find((x) => x.id === distortEdit.id)
+            return l && <DistortOverlay layer={l} quad={distortEdit.points} view={view} toTexture={toTexture} onChange={(q) => onDistortChange?.(q)} />
+          })()}
+          {distortEdit && (
+            <div className="skew-bar" data-testid="distort-bar" onPointerDown={(e) => e.stopPropagation()}>
+              <span>Distort</span>
+              <button type="button" onClick={() => onDistortChange?.(FULL_QUAD)}>Reset</button>
+              <button type="button" onClick={() => onDistortEnd?.(false)}>Cancel</button>
+              <button type="button" className="primary" onClick={() => onDistortEnd?.(true)}>Apply</button>
             </div>
           )}
           {selected && showGradient && !hideOutline && selected.visible && !selected.locked && editingId !== selected.id && selected.shape?.gradient && (

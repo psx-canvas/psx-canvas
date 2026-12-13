@@ -59,7 +59,7 @@ describe('EffectsSection', () => {
   it('lists the available effects and adds them, as many as wanted', async () => {
     render(<Harness />)
     await userEvent.click(screen.getByRole('button', { name: 'Add effect' }))
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Adjust hue', 'Adjust saturation', 'Adjust brightness', 'Adjust contrast', 'Grayscale', 'Invert', 'Crop', 'Skew', 'Blur', 'Sharpen', 'Border', 'Shadow', 'Pixelate', 'Posterize', 'Dither', 'Noise'])
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Adjust hue', 'Adjust saturation', 'Adjust brightness', 'Adjust contrast', 'Grayscale', 'Invert', 'Replace color', 'Chroma key', 'Crop', 'Skew', 'Distort', 'Blur', 'Sharpen', 'Border', 'Shadow', 'Pixelate', 'Posterize', 'Dither', 'Noise'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Blur' }))
     expect(screen.queryByRole('menu')).toBeNull()
     await addEffect('Blur')
@@ -79,6 +79,22 @@ describe('EffectsSection', () => {
     rerender(<EffectsSection {...props} />)
     await userEvent.click(screen.getByRole('button', { name: 'Add effect' }))
     expect(screen.getByRole('menuitem', { name: 'Skew' })).toBeDisabled()
+  })
+
+  it('picking Distort starts distort mode; it is offered once and only for a suitable layer', async () => {
+    const spy = vi.fn()
+    const onAddDistort = vi.fn()
+    const onDistort = vi.fn()
+    const props = { effects: [], onChange: spy, onPreview: spy, onGestureStart: () => {}, onGestureEnd: () => {}, onAddDistort, onDistort }
+    const { rerender } = render(<EffectsSection {...props} canDistort />)
+    await addEffect('Distort')
+    expect(onAddDistort).toHaveBeenCalledTimes(1)
+    expect(spy).not.toHaveBeenCalled()
+    rerender(<EffectsSection {...props} effects={[makeEffect('distort')]} canDistort />)
+    await userEvent.click(screen.getByRole('button', { name: 'Distort' }))
+    expect(onDistort).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Add effect' }))
+    expect(screen.getByRole('menuitem', { name: 'Distort' })).toBeDisabled()
   })
 
   it('Skew and Crop can be combined; each is offered only once', async () => {
@@ -351,5 +367,82 @@ describe('EffectsSection', () => {
     await addEffect('Blur')
     const edit = onChange.mock.calls[0][0] as EffectsEdit
     expect(edit([makeEffect('border')])).toHaveLength(2)
+  })
+})
+
+describe('Replace color and Chroma key', () => {
+  const add = (dominantColor?: () => string | null) => {
+    const spy = vi.fn()
+    let list: Effect[] = []
+    const Wrapper = () => {
+      const [effects, setEffects] = useState<Effect[]>(list)
+      const apply = (edit: EffectsEdit) => {
+        list = edit(list)
+        setEffects(list)
+        spy(list)
+      }
+      return <EffectsSection effects={effects} onChange={apply} onPreview={apply} onGestureStart={() => {}} onGestureEnd={() => {}} dominantColor={dominantColor} />
+    }
+    render(<Wrapper />)
+    return spy
+  }
+  const last = (spy: ReturnType<typeof vi.fn>) => spy.mock.lastCall![0][0]
+
+  it('starts from the most common colour, replacing it with transparency', async () => {
+    const spy = add(() => '#aa0000')
+    await addEffect('Replace color')
+    expect(last(spy)).toMatchObject({ type: 'replaceColor', from: '#aa0000', to: '#ffffff00', amount: 10 })
+    expect(screen.getByRole('button', { name: 'Color to replace' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replacement color' })).toBeInTheDocument()
+  })
+
+  it('falls back to green-screen green', async () => {
+    const spy = add(() => null)
+    await addEffect('Replace color')
+    expect(last(spy).from).toBe('#14ff0e')
+  })
+
+  it('sets the range with the slider', async () => {
+    const spy = add()
+    await addEffect('Replace color')
+    fireEvent.change(screen.getByRole('slider', { name: 'Range' }), { target: { value: '35' } })
+    expect(last(spy).amount).toBe(35)
+  })
+
+  it('makes a picked replacement colour opaque', async () => {
+    const spy = add()
+    await addEffect('Replace color')
+    await userEvent.click(screen.getByRole('button', { name: 'Replacement color' }))
+    const hex = screen.getByRole('textbox', { name: 'Hex' })
+    await userEvent.clear(hex)
+    await userEvent.type(hex, '00ff00{Enter}')
+    expect(last(spy).to).toBe('#00ff00')
+  })
+
+  it('keys out the most common colour when it is tinted', async () => {
+    const spy = add(() => '#1020f0')
+    await addEffect('Chroma key')
+    expect(last(spy)).toMatchObject({ type: 'chromaKey', color: '#1020f0', amount: 75, softness: 30, spill: true })
+    expect(screen.queryByText(/colorful backdrop/)).toBeNull()
+  })
+
+  it('keys green when the most common colour has no tint', async () => {
+    const spy = add(() => '#ffffff')
+    await addEffect('Chroma key')
+    expect(last(spy).color).toBe('#14ff0e')
+  })
+
+  it('edits range, softness and spill removal', async () => {
+    const spy = add()
+    await addEffect('Chroma key')
+    fireEvent.change(screen.getByRole('slider', { name: 'Range' }), { target: { value: '60' } })
+    fireEvent.change(screen.getByRole('slider', { name: 'Softness' }), { target: { value: '5' } })
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Remove spill' }))
+    expect(last(spy)).toMatchObject({ amount: 60, softness: 5, spill: false })
+  })
+
+  it('warns when the key colour cannot be keyed', () => {
+    render(<Harness initial={[{ ...makeEffect('chromaKey'), color: '#808080' } as Effect]} />)
+    expect(screen.getByText(/colorful backdrop/)).toBeInTheDocument()
   })
 })

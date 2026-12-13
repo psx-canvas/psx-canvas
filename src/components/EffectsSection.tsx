@@ -1,5 +1,6 @@
 import {
   IconAngle,
+  IconArrowRight,
   IconBorderAll,
   IconBorderInner,
   IconBorderOuter,
@@ -37,6 +38,8 @@ import {
   type ShadowEffect,
   MAX_SKEW,
 } from '../lib/effects'
+import { DEFAULT_KEY_COLOR, hasTint } from '../lib/chromaKey'
+import { FALLBACK_REPLACE_FROM } from '../lib/replaceColor'
 import { ColorField } from './ColorPicker'
 import { NumberField } from './NumberField'
 import { PropertySection } from './PropertySection'
@@ -69,10 +72,20 @@ interface Props {
   onAddSkew?: () => void
   /** The skew effect's button: enters skew mode, or leaves it keeping the skew. */
   onSkew?: () => void
+  /** Distort can be added: a single layer other than a line, without a distort yet. */
+  canDistort?: boolean
+  /** Distort mode is on. */
+  distorting?: boolean
+  /** Adds the distort effect and starts distort mode. */
+  onAddDistort?: () => void
+  /** The distort effect's button: enters distort mode, or leaves it keeping the corners. */
+  onDistort?: () => void
   /** The crop effect's button: enters crop mode, or leaves it keeping the crop. */
   onCrop?: () => void
   /** A border effect is being added, removed or edited. */
   onBorderEdit?: () => void
+  /** The colour a new "Replace color" or "Chroma key" effect starts with: the layer's most common one, or null if it has none. */
+  dominantColor?: () => string | null
 }
 
 type Icon = ComponentType<{ size?: number; stroke?: number }>
@@ -116,11 +129,14 @@ const JOINS: { id: BorderJoin; label: string; icon: Icon }[] = [
   { id: 'bevel', label: 'Bevel join', icon: IconTriangle },
 ]
 
-export function EffectsSection({ effects, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, textOnly, canCrop = false, cropping = false, onAddCrop, onCrop, canSkew = false, skewing = false, onAddSkew, onSkew }: Props) {
+export function EffectsSection({ effects, onChange, onPreview, onGestureStart, onGestureEnd, onBorderEdit, textOnly, canCrop = false, cropping = false, onAddCrop, onCrop, canSkew = false, skewing = false, onAddSkew, onSkew, canDistort = false, distorting = false, onAddDistort, onDistort, dominantColor }: Props) {
   const hasCrop = !!effects?.some((e) => e.type === 'crop')
   const hasSkew = !!effects?.some((e) => e.type === 'skew')
   const cropAllowed = canCrop && !hasCrop
   const skewAllowed = canSkew && !hasSkew
+  const hasDistort = !!effects?.some((e) => e.type === 'distort')
+  const distortAllowed = canDistort && !hasDistort
+  const distortHint = hasDistort ? 'The layer is already distorted' : 'Distort only works on a single layer that is not a line'
   const skewHint = hasSkew ? 'The layer is already skewed' : 'Skew only works on a single layer that is not a line'
   const cropHint = hasCrop ? 'The layer is already cropped' : 'Crop only works on a single image layer'
   const [menu, setMenu] = useState(false)
@@ -297,8 +313,78 @@ export function EffectsSection({ effects, onChange, onPreview, onGestureStart, o
             {!skewing && sliderRow(i, e.y, -MAX_SKEW, MAX_SKEW, 'Skew vertical', '°', 'y')}
           </>
         )
+      case 'distort':
+        return (
+          <button
+            type="button"
+            className={distorting ? 'btn-white active' : 'btn-white'}
+            aria-pressed={distorting}
+            title="Drag the corners on the canvas (Esc cancels, Enter keeps)"
+            onClick={onDistort}
+          >
+            Distort
+          </button>
+        )
       case 'invert':
         return null
+      case 'replaceColor': {
+        const swatch = (key: 'from' | 'to', label: string, caption: string) => (
+          <div className="fx-color">
+            <ColorField
+              label={label}
+              value={e[key]}
+              opaqueOnPick={key === 'to'}
+              onLive={(color) => preview(i, { [key]: color })}
+              onCommit={(color) => change(i, { [key]: color })}
+              onGestureStart={onGestureStart}
+              onGestureEnd={endNumberGesture}
+            />
+            <span className="num-caption">{caption}</span>
+          </div>
+        )
+        return (
+          <>
+            <div className="fx-row replace captions">
+              {swatch('from', 'Color to replace', 'From')}
+              <span className="fx-arrow"><IconArrowRight size={14} aria-hidden /></span>
+              {swatch('to', 'Replacement color', 'To')}
+            </div>
+            <div>
+              {sliderRow(i, e.amount, 0, 100, 'Range', '%')}
+              <span className="num-caption">Range</span>
+            </div>
+          </>
+        )
+      }
+      case 'chromaKey':
+        return (
+          <>
+            <div className="fx-color">
+              <ColorField
+                label="Key color"
+                value={e.color}
+                onLive={(color) => preview(i, { color })}
+                onCommit={(color) => change(i, { color })}
+                onGestureStart={onGestureStart}
+                onGestureEnd={endNumberGesture}
+              />
+              <span className="num-caption">Color</span>
+            </div>
+            {!hasTint(e.color) && <p className="props-note">Pick a colorful backdrop color. Black, gray and white can't be keyed; use Replace color for those.</p>}
+            <div>
+              {sliderRow(i, e.amount, 0, 100, 'Range', '%')}
+              <span className="num-caption">Range</span>
+            </div>
+            <div>
+              {sliderRow(i, e.softness, 0, 100, 'Softness', '%', 'softness')}
+              <span className="num-caption">Softness</span>
+            </div>
+            <label className="props-check">
+              <input type="checkbox" checked={e.spill} onChange={(ev) => change(i, { spill: ev.target.checked })} />
+              Remove spill
+            </label>
+          </>
+        )
     }
   }
 
@@ -387,8 +473,20 @@ export function EffectsSection({ effects, onChange, onPreview, onGestureStart, o
       onAddSkew?.()
       return
     }
+    if (type === 'distort') {
+      onAddDistort?.()
+      return
+    }
     if (type === 'border') onBorderEdit?.()
-    onChange((list) => [...list, makeEffect(type)])
+    // Read the colour before the edit: the edit runs once per selected layer and they should all get the same one.
+    const dominant = type === 'replaceColor' || type === 'chromaKey' ? (dominantColor?.() ?? null) : null
+    onChange((list) => {
+      const effect = makeEffect(type)
+      if (effect.type === 'replaceColor') return [...list, { ...effect, from: dominant ?? FALLBACK_REPLACE_FROM }]
+      // A backdrop has to be tinted to be keyed, so a white or gray "most common color" is passed over.
+      if (effect.type === 'chromaKey') return [...list, { ...effect, color: dominant && hasTint(dominant) ? dominant : DEFAULT_KEY_COLOR }]
+      return [...list, effect]
+    })
   }
 
   return (
@@ -401,7 +499,7 @@ export function EffectsSection({ effects, onChange, onPreview, onGestureStart, o
             <IconPlus size={14} />
           </button>
           {menu && (
-            <EffectMenu onPick={add} disabled={{ ...(cropAllowed ? {} : { crop: cropHint }), ...(skewAllowed ? {} : { skew: skewHint }) }} />
+            <EffectMenu onPick={add} disabled={{ ...(cropAllowed ? {} : { crop: cropHint }), ...(skewAllowed ? {} : { skew: skewHint }), ...(distortAllowed ? {} : { distort: distortHint }) }} />
           )}
         </div>
       }
