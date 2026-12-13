@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { brushFootprint } from '../lib/drawing'
 import { cropBox, drawLayer, effectSnapshot, type EffectSnapshot, isLine, layerContains, layerIntersectsRect, paintOrder, lineEndpoints, lineEnds, lineExtent, layersExtent, resizeLayer, type Layer } from '../lib/layers'
+import { scaleLayerInBox, selectedGroups } from '../lib/groupResize'
 import { axisPoint, axisPosition, moveStop, setEndPoints, toBoxFraction } from '../lib/gradient'
 import type { Project } from '../lib/project'
 import { resizeProject, type ProjectResize } from '../lib/projectResize'
@@ -60,6 +61,42 @@ const lineHandles = (l: Layer): [number, number][] =>
     (p.x <= 0 ? -1 : p.x >= l.w ? 1 : 0) * (l.flipX ? -1 : 1),
     (p.y <= 0 ? -1 : p.y >= l.h ? 1 : 0) * (l.flipY ? -1 : 1),
   ])
+
+/** The resize handles (and invisible edge hit areas) inside a selection box. */
+function ResizeHandles({ rotation, handles, edges, onDown }: {
+  rotation: number
+  handles: [number, number][]
+  edges: boolean
+  onDown: (e: React.PointerEvent, hx: number, hy: number, index: number) => void
+}) {
+  return (
+    <>
+      {edges && EDGES.map(([hx, hy]) => (
+        <div
+          key={`edge${hx},${hy}`}
+          className={hx === 0 ? 'edge-hit horizontal' : 'edge-hit vertical'}
+          style={{
+            [hy === -1 ? 'top' : hy === 1 ? 'bottom' : hx === -1 ? 'left' : 'right']: 0,
+            cursor: `${handleCursor(hx, hy, rotation)}-resize`,
+          }}
+          onPointerDown={(e) => onDown(e, hx, hy, -1)}
+        />
+      ))}
+      {handles.map(([hx, hy], i) => (
+        <div
+          key={`${hx},${hy}`}
+          className="handle"
+          style={{
+            left: `${(hx + 1) * 50}%`,
+            top: `${(hy + 1) * 50}%`,
+            cursor: `${handleCursor(hx, hy, rotation)}-resize`,
+          }}
+          onPointerDown={(e) => onDown(e, hx, hy, i)}
+        />
+      ))}
+    </>
+  )
+}
 
 /** Pixel grid only appears once texels are large enough to be useful. */
 const GRID_MIN_ZOOM = 6
@@ -270,6 +307,8 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
     handle?: { hx: number; hy: number }
     /** Line being reshaped: which end (index into `lineEndpoints`) follows the pointer; the other stays put. */
     lineEnd?: number
+    /** `start` is the box around a selected group: resizing it scales every layer in `group`. */
+    groupBox?: boolean
   } | null>(null)
   const projectDrag = useRef<{ hx: number; hy: number; px: number; py: number; w: number; h: number; vx: number; vy: number; moved: boolean } | null>(null)
   const drag = useRef<{ px: number; py: number; vx: number; vy: number } | null>(null)
@@ -283,7 +322,7 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
   // Pointer position (relative to the viewport) for the insert-mode cursor hint.
   const [toolPos, setToolPos] = useState<{ x: number; y: number } | null>(null)
   // While a layer is resized by its handles its effects aren't recomputed per frame: the pre-resize result is stretched instead.
-  const [resizeSnap, setResizeSnap] = useState<{ id: number; snap: EffectSnapshot | null } | null>(null)
+  const [resizeSnaps, setResizeSnaps] = useState<Map<number, EffectSnapshot | null> | null>(null)
   // Selection rectangle, in client coordinates; it only becomes visible once the pointer has travelled a few pixels.
   const marqueeRef = useRef<{ sx: number; sy: number; cx: number; cy: number; shift: boolean; moved: boolean } | null>(null)
   // `ox`/`oy` is the viewport's page offset and `hits` the layers the rectangle currently touches (both captured in handlers).
@@ -325,9 +364,9 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
       ctx.fillRect(0, 0, project.width, project.height)
     }
     for (const l of paintOrder(project.layers, cropEdit?.id ?? skewEdit?.id ?? distortEdit?.id)) {
-      if (l.visible && l.id !== editingId) drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit, distortEdit?.id), resizeSnap?.id === l.id ? resizeSnap.snap : undefined)
+      if (l.visible && l.id !== editingId) drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit, distortEdit?.id), resizeSnaps?.get(l.id))
     }
-  }, [project.id, project.width, project.height, project.layers, project.background, editingId, resizeSnap, cropEdit?.id, skewEdit, distortEdit?.id])
+  }, [project.id, project.width, project.height, project.layers, project.background, editingId, resizeSnaps, cropEdit?.id, skewEdit, distortEdit?.id])
 
   // Layers lying completely outside the texture (e.g. reference images) are drawn on the workspace around it.
   // Once any part overlaps the texture they are drawn only inside it (above), so the outside part stays hidden.
@@ -342,9 +381,9 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
     ctx.imageSmoothingQuality = 'high'
     for (const l of paintOrder(project.layers, cropEdit?.id ?? skewEdit?.id ?? distortEdit?.id)) {
       if (!l.visible || l.id === editingId || layerIntersectsRect(l, 0, 0, project.width, project.height)) continue
-      drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit, distortEdit?.id), resizeSnap?.id === l.id ? resizeSnap.snap : undefined)
+      drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit, distortEdit?.id), resizeSnaps?.get(l.id))
     }
-  }, [project.width, project.height, project.layers, editingId, resizeSnap, view, size, cropEdit?.id, skewEdit, distortEdit?.id, smoothZoomedOut])
+  }, [project.width, project.height, project.layers, editingId, resizeSnaps, view, size, cropEdit?.id, skewEdit, distortEdit?.id, smoothZoomedOut])
 
   // Track the viewport size so the rulers can match it.
   useLayoutEffect(() => {
@@ -561,7 +600,17 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     layerDrag.current = { id: layer.id, start: layer, group: [layer], collapse: false, px: e.clientX, py: e.clientY, moved: false, handle: { hx, hy }, lineEnd }
-    setResizeSnap({ id: layer.id, snap: effectSnapshot(layer) })
+    setResizeSnaps(new Map([[layer.id, effectSnapshot(layer)]]))
+    onDragStart()
+  }
+
+  const onGroupHandleDown = (e: React.PointerEvent, box: Layer, members: Layer[], hx: number, hy: number) => {
+    if (e.button !== 0 || spaceDown.current) return
+    e.stopPropagation()
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    layerDrag.current = { id: box.id, start: box, group: members, collapse: false, px: e.clientX, py: e.clientY, moved: false, handle: { hx, hy }, groupBox: true }
+    setResizeSnaps(new Map(members.map((l) => [l.id, effectSnapshot(l)])))
     onDragStart()
   }
 
@@ -653,7 +702,7 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
           patch = resizeLayer(ld.start, ld.handle.hx, ld.handle.hy, tx, ty, keep)
           setGuides([])
         } else {
-          const ids = new Set([ld.id])
+          const ids = new Set(ld.groupBox ? ld.group.map((g) => g.id) : [ld.id])
           const r = snapResize(ld.start, ld.handle.hx, ld.handle.hy, tx, ty, keep, project.layers.filter((l) => l.visible && !ids.has(l.id)), project.width, project.height, SNAP_DISTANCE / view.zoom)
           patch = r.patch
           setGuides(r.guides)
@@ -682,7 +731,14 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
           for (const g of ld.group) if (g.id !== ld.id) onDragLayer(g.id, { x: Math.round(g.x + dx), y: Math.round(g.y + dy) })
         }
       }
-      if (patch) {
+      if (patch && ld.groupBox) {
+        const box = { ...ld.start, ...patch }
+        const changed = box.x !== ld.start.x || box.y !== ld.start.y || box.w !== ld.start.w || box.h !== ld.start.h
+        if (changed || ld.moved) {
+          ld.moved = true
+          for (const g of ld.group) onDragLayer(g.id, scaleLayerInBox(g, ld.start, box))
+        }
+      } else if (patch) {
         const changed = (Object.keys(patch) as (keyof Layer)[]).some((k) => patch[k] !== ld.start[k])
         if (changed || ld.moved) {
           ld.moved = true
@@ -770,7 +826,7 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
         if (ld.start.groupId !== undefined) onExpandGroup?.(ld.start.groupId)
       }
       layerDrag.current = null
-      setResizeSnap(null)
+      setResizeSnaps(null)
       setGuides([])
       setGaps([])
     }
@@ -798,6 +854,11 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
   }
 
   const selected = selectedLayers.length === 1 ? selectedLayers[0] : undefined
+  // A group selected as a whole is highlighted by one box; its handles show when nothing else is selected with it.
+  const groupBoxes = selectedGroups(project.layers, selectedIds)
+  const boxedIds = new Set(groupBoxes.flatMap((g) => g.shown.map((l) => l.id)))
+  const onlyGroup = groupBoxes.length === 1 && selectedLayers.every((l) => l.groupId === groupBoxes[0].id)
+
   const editing = project.layers.find((l) => l.id === editingId && l.kind === 'text')
   const hovered = project.layers.find((l) => l.id === hoverId)
   const marqueeHighlight = marquee ? marquee.hits.filter((l) => !selectedIds.includes(l.id)) : []
@@ -901,7 +962,17 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
           )}
           {!cropEdit && !skewEdit && !distortEdit && hovered && !selectedIds.includes(hovered.id) && highlight(hovered, 'hover', 'selection-outline hover')}
           {marqueeHighlight.map((l) => highlight(l, `hit${l.id}`, 'selection-outline hover'))}
-          {!hideOutline && !cropEdit && !skewEdit && !distortEdit && selectedLayers.length > 1 && selectedLayers.map((l) => highlight(l, `sel${l.id}`, 'selection-outline'))}
+          {!hideOutline && !cropEdit && !skewEdit && !distortEdit && selectedLayers.length > 1 && selectedLayers.filter((l) => !boxedIds.has(l.id)).map((l) => highlight(l, `sel${l.id}`, 'selection-outline'))}
+          {!hideOutline && !cropEdit && !skewEdit && !distortEdit && groupBoxes.map(({ id, box, resizable }) => (
+            <div
+              key={`group${id}`}
+              className="selection-outline"
+              data-testid="group-outline"
+              style={{ left: view.x + box.x * view.zoom, top: view.y + box.y * view.zoom, width: box.w * view.zoom, height: box.h * view.zoom }}
+            >
+              {onlyGroup && resizable.length > 0 && <ResizeHandles rotation={0} handles={CORNER_HANDLES} edges onDown={(e, hx, hy) => onGroupHandleDown(e, box, resizable, hx, hy)} />}
+            </div>
+          ))}
           {selected && !hideOutline && !cropEdit && !skewEdit && !distortEdit && (() => {
             const sb = cropBox(selected)
             return (
@@ -918,33 +989,12 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
               {selected.visible &&
                 !selected.locked &&
                 editingId !== selected.id &&
-                !isLine(selected) &&
-                EDGES.map(([hx, hy]) => (
-                  <div
-                    key={`edge${hx},${hy}`}
-                    className={hx === 0 ? 'edge-hit horizontal' : 'edge-hit vertical'}
-                    style={{
-                      [hy === -1 ? 'top' : hy === 1 ? 'bottom' : hx === -1 ? 'left' : 'right']: 0,
-                      cursor: `${handleCursor(hx, hy, selected.rotation)}-resize`,
-                    }}
-                    onPointerDown={(e) => onHandleDown(e, selected, hx, hy)}
-                  />
-                ))}
-              {selected.visible &&
-                !selected.locked &&
-                editingId !== selected.id &&
-                (isLine(selected) ? lineHandles(selected) : CORNER_HANDLES).map(([hx, hy], i) => (
-                  <div
-                    key={`${hx},${hy}`}
-                    className="handle"
-                    style={{
-                      left: `${(hx + 1) * 50}%`,
-                      top: `${(hy + 1) * 50}%`,
-                      cursor: `${handleCursor(hx, hy, selected.rotation)}-resize`,
-                    }}
-                    onPointerDown={(e) => onHandleDown(e, selected, hx, hy, isLine(selected) ? i : undefined)}
-                  />
-                ))}
+                <ResizeHandles
+                  rotation={selected.rotation}
+                  handles={isLine(selected) ? lineHandles(selected) : CORNER_HANDLES}
+                  edges={!isLine(selected)}
+                  onDown={(e, hx, hy, i) => onHandleDown(e, selected, hx, hy, isLine(selected) ? i : undefined)}
+                />}
             </div>
             )
           })()}

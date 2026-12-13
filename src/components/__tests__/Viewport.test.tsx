@@ -905,3 +905,75 @@ describe('Viewport clicking grouped layers', () => {
     expect(onSelect).toHaveBeenCalledWith([b.id], 'set')
   })
 })
+
+describe('Viewport selected group', () => {
+  const a = makeLayer({ x: 0, y: 0, w: 40, h: 40, groupId: 900 })
+  const b = makeLayer({ x: 60, y: 60, w: 40, h: 20, groupId: 900 })
+  const setupGroup = (layers: Layer[] = [a, b], selectedIds = layers.map((l) => l.id)) => {
+    const r = setup(layers, { selectedIds })
+    fireEvent.click(screen.getByRole('button', { name: '100%' }))
+    return r
+  }
+  const handles = () => [...document.querySelectorAll<HTMLElement>('.handle')]
+  /** Drags the bottom-right handle by (dx, dy); Alt keeps snapping out of the way. */
+  const dragCorner = (viewport: HTMLElement, dx: number, dy: number) => {
+    fireEvent.pointerDown(handles()[3], { button: 0, clientX: 100, clientY: 80, pointerId: 1 })
+    fireEvent.pointerMove(viewport, { clientX: 100 + dx, clientY: 80 + dy, pointerId: 1, altKey: true })
+    fireEvent.pointerUp(viewport, { button: 0, pointerId: 1 })
+  }
+
+  it('shows one box around the whole group instead of one per layer', () => {
+    const { container } = setupGroup()
+    expect(container.querySelectorAll('.selection-outline')).toHaveLength(1)
+    const box = screen.getByTestId('group-outline')
+    expect(parseFloat(box.style.width)).toBe(100)
+    expect(parseFloat(box.style.height)).toBe(80)
+    expect(handles()).toHaveLength(4)
+  })
+
+  it('resizing the box scales every layer in the group about the opposite corner, as one gesture', () => {
+    const { viewport, onDragStart, onDragLayer, onDragEnd } = setupGroup()
+    dragCorner(viewport, -50, -40)
+    expect(onDragLayer).toHaveBeenCalledWith(a.id, { x: 0, y: 0, w: 20, h: 20 })
+    expect(onDragLayer).toHaveBeenCalledWith(b.id, { x: 30, y: 30, w: 20, h: 10 })
+    expect(onDragStart).toHaveBeenCalledTimes(1)
+    expect(onDragEnd).toHaveBeenCalledWith(true)
+  })
+
+  it('an edge of the box resizes the group too', () => {
+    const { viewport, onDragLayer } = setup([a, b], { selectedIds: [a.id, b.id], keepProportions: false })
+    fireEvent.click(screen.getByRole('button', { name: '100%' }))
+    const right = [...document.querySelectorAll<HTMLElement>('.edge-hit.vertical')][1]
+    fireEvent.pointerDown(right, { button: 0, clientX: 100, clientY: 40, pointerId: 1 })
+    fireEvent.pointerMove(viewport, { clientX: 200, clientY: 40, pointerId: 1, altKey: true })
+    expect(onDragLayer).toHaveBeenCalledWith(b.id, { x: 120, y: 60, w: 80, h: 20 })
+  })
+
+  it('leaves locked and hidden members alone', () => {
+    const locked = makeLayer({ x: 200, y: 200, w: 10, h: 10, groupId: 900, locked: true })
+    const hidden = makeLayer({ x: 300, y: 300, w: 10, h: 10, groupId: 900, visible: false })
+    const { viewport, onDragLayer } = setupGroup([a, b, locked, hidden])
+    expect(parseFloat(screen.getByTestId('group-outline').style.width)).toBe(100)
+    dragCorner(viewport, -50, -40)
+    expect(onDragLayer.mock.calls.map((c) => c[0])).toEqual([a.id, b.id])
+  })
+
+  it('a locked group gets a box without handles', () => {
+    setupGroup([{ ...a, locked: true }, { ...b, locked: true }])
+    expect(screen.getByTestId('group-outline')).toBeInTheDocument()
+    expect(handles()).toHaveLength(0)
+  })
+
+  it('a layer picked out of the group is highlighted on its own', () => {
+    setupGroup([a, b], [a.id])
+    expect(screen.queryByTestId('group-outline')).toBeNull()
+  })
+
+  it('a group selected with other layers keeps its box but has no handles', () => {
+    const loose = makeLayer({ x: 200, y: 0 })
+    const { container } = setupGroup([a, b, loose])
+    expect(screen.getByTestId('group-outline')).toBeInTheDocument()
+    expect(container.querySelectorAll('.selection-outline')).toHaveLength(2)
+    expect(handles()).toHaveLength(0)
+  })
+})

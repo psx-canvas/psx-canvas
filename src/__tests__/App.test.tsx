@@ -1177,6 +1177,30 @@ describe('Groups and the Arrange menu', () => {
     expect(screen.getAllByRole('button', { name: 'Unlock layer' })).toHaveLength(2)
   })
 
+  it('dragging a handle of the group box resizes all its layers in one undo step', async () => {
+    render(<App />)
+    const drag = (el: Element, from: [number, number], to: [number, number]) => {
+      fireEvent.pointerDown(el, { button: 0, clientX: from[0], clientY: from[1], altKey: true })
+      fireEvent.pointerMove(viewport(), { clientX: to[0], clientY: to[1], altKey: true })
+      fireEvent.pointerUp(viewport(), { clientX: to[0], clientY: to[1] })
+    }
+    await userEvent.keyboard('r')
+    drag(viewport(), [10, 10], [50, 50])
+    await userEvent.keyboard('r')
+    drag(viewport(), [70, 70], [110, 90])
+    await groupAll()
+    const box = () => {
+      const { width, height } = screen.getByTestId('group-outline').style
+      return [parseFloat(width), parseFloat(height)]
+    }
+    const [w, h] = box()
+    const corner = screen.getByTestId('group-outline').querySelectorAll('.handle')[3]
+    drag(corner, [110, 90], [60, 50])
+    expect(box()).toEqual([w / 2, h / 2])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(box()).toEqual([w, h])
+  })
+
   it('deleting every layer of a group removes the group', async () => {
     await layers('a', 'b')
     await groupAll()
