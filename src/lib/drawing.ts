@@ -1,5 +1,6 @@
 import { parseHex } from './color'
 import { layerExtent, newLayerId, type Layer } from './layers'
+import { forgetPng } from './pngCache'
 
 export interface Pt {
   x: number
@@ -138,6 +139,7 @@ export function strokeLayer(layer: Layer, from: Pt, to: Pt, pencil: PencilSettin
   const fits = erase || (x0 >= layer.x && y0 >= layer.y && x1 <= layer.x + layer.w && y1 <= layer.y + layer.h)
   if (owned && owned === layer.canvas && isUpright(layer) && !layer.effects?.length && fits) {
     paint(layer.canvas.getContext('2d')!, pixels, pencil, layer.x, layer.y, erase)
+    forgetPng(layer.canvas)
     return { ...layer }
   }
   if (erase) {

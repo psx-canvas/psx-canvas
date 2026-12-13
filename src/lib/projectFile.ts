@@ -2,6 +2,7 @@ import { cloneEffects, EFFECT_TYPES, type Effect } from './effects'
 import { newLayerId, type Group, type Layer, type LayerKind } from './layers'
 import { createProject, MAX_SIZE, type Project } from './project'
 import { parseGradient } from './gradient'
+import { encodePng } from './pngCache'
 import { makeShapeData, renderShape, SHAPE_KINDS, type ShapeData } from './shapes'
 import { DEFAULT_TEXT, renderText, type TextData } from './textLayer'
 
@@ -16,20 +17,8 @@ export class ProjectFileError extends Error {}
 
 type Json = Record<string, unknown>
 
-/** Bitmaps are immutable once created (see CLAUDE.md), so each one is encoded only once. */
-const pngCache = new WeakMap<HTMLCanvasElement, string>()
-
 /** Image, UV and drawing layers keep their pixels; text and shape layers are re-rendered from their data. */
 const hasPixels = (kind: LayerKind) => kind === 'image' || kind === 'uv' || kind === 'drawing'
-
-function encodeCanvas(canvas: HTMLCanvasElement): string {
-  let url = pngCache.get(canvas)
-  if (url === undefined) {
-    url = canvas.toDataURL('image/png')
-    pngCache.set(canvas, url)
-  }
-  return url
-}
 
 /** Turns a project into plain JSON-safe data (the contents of a `.psxc` file). */
 export function serializeProject(p: Project): Json {
@@ -42,7 +31,7 @@ export function serializeProject(p: Project): Json {
       height: p.height,
       background: p.background,
       groups: p.groups,
-      layers: p.layers.map(({ canvas, ...rest }) => (hasPixels(rest.kind) ? { ...rest, pixels: encodeCanvas(canvas) } : rest)),
+      layers: p.layers.map(({ canvas, ...rest }) => (hasPixels(rest.kind) ? { ...rest, pixels: encodePng(canvas) } : rest)),
     },
   }
 }

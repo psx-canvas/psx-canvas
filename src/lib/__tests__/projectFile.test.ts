@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { makeDrawingLayer, strokeLayer } from '../drawing'
+import { DEFAULT_PENCIL, makeDrawingLayer, strokeLayer } from '../drawing'
 import { makeEffect } from '../effects'
 import type { Group } from '../layers'
 import { createProject } from '../project'
@@ -213,5 +213,27 @@ describe('gradient shapes', () => {
     const bad = { ...shape, shape: { ...shape.shape!, gradient: { stops: 'nope' } as never } }
     const [loaded] = (await deserializeProject(projectToJson({ ...createProject(16, 16, 'G'), layers: [bad] }))).layers
     expect(loaded.shape?.gradient).toBeNull()
+  })
+})
+
+describe('pixels painted in place', () => {
+  it.each([
+    ['painting', false],
+    ['erasing', true],
+  ])('are saved after %s, even when the bitmap was already encoded', (_, erase) => {
+    let version = 0
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => `data:${version}`)
+    const pixels = (layer: ReturnType<typeof makeDrawingLayer>) =>
+      (serializeProject({ ...createProject(), layers: [layer] }) as { project: { layers: { pixels: string }[] } }).project.layers[0].pixels
+
+    const first = strokeLayer(makeDrawingLayer(), { x: 0, y: 0 }, { x: 20, y: 20 }, DEFAULT_PENCIL)
+    // An autosave in the middle of a stroke encodes the bitmap...
+    expect(pixels(first)).toBe('data:0')
+
+    version = 1
+    const next = strokeLayer(first, { x: 20, y: 20 }, { x: 5, y: 10 }, DEFAULT_PENCIL, first.canvas, erase)
+    expect(next.canvas).toBe(first.canvas)
+    // ...and the next save must not reuse it.
+    expect(pixels(next)).toBe('data:1')
   })
 })

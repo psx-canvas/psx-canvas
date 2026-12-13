@@ -23,7 +23,7 @@ Browser-based texture editor for PSX-style (low-res) textures. React 19 + TypeSc
 - `components/Sidebar.tsx` (layer list: rename, visibility/lock, drag-reorder), `PropertiesPanel.tsx` (x/y/rotation/w/h/flip/opacity), `Toolbar.tsx` (menu bar), dialogs.
 
 ## Conventions and gotchas
-- **State is immutable.** Layers are replaced, never mutated (history stores old snapshots). A layer's `canvas` is never drawn into after creation; text edits make a new canvas.
+- **State is immutable.** Layers are replaced, never mutated (history stores old snapshots). A layer's `canvas` is never drawn into after creation; text edits make a new canvas. The one exception: `strokeLayer` paints into the bitmap of the stroke in progress, so it must call `forgetPng` (`lib/pngCache.ts`).
 - Layer transform = `x,y,w,h` (top-left of the unrotated box, display size), `rotation` (deg, clockwise about center), `flipX/flipY`, `opacity` 0–1. `canvas` is the source bitmap scaled to `w×h`; smoothing is off to keep pixels crisp.
 - **Locked** layers (UV layouts are locked on import) and **hidden** layers are ignored by canvas clicks. New layers go on top; UV layers go to the very bottom.
 - "Keep proportions" is app state per layer kind (on for image/uv, off for text), shared by the panel and canvas handles (Shift inverts it while dragging).
