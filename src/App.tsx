@@ -11,6 +11,7 @@ import { Sidebar } from './components/Sidebar'
 import { Toolbar, type MenuDef, type MenuItem } from './components/Toolbar'
 import { Viewport } from './components/Viewport'
 import { isExternalPaste, makeClipboard, pasteClip, writeSystemClipboard, type LayerClipboard } from './lib/clipboard'
+import { textShortcut, textShortcutPatch, type TextShortcut } from './lib/textShortcuts'
 import { fillLayer, trimDrawing, canDrawOn, DEFAULT_ERASER, DEFAULT_PENCIL, type EraserSettings, makeDrawingLayer, sameDrawing, strokeLayer, type PencilSettings } from './lib/drawing'
 import { DEFAULT_TOOL, TOOLS, toolDef, type ToolId } from './lib/tools'
 import type { ImportOptionId } from './lib/importOptions'
@@ -19,7 +20,7 @@ import { isNoSkew, type SkewAngles } from './lib/skew'
 import { FULL_QUAD, sameQuad, type Quad } from './lib/distort'
 import { distortOf, hasDistort, withDistort, cropOf, FULL_CROP, hasSkew, skewOf as skewOfLayer, withSkew, isFullCrop, makeEffect, withCrop, type CropRect } from './lib/effects'
 import { makeShapeLayer, SHAPE_LABELS, type ShapeKind } from './lib/shapes'
-import { makeTextLayer, patchLayer, withText } from './lib/textLayer'
+import { makeTextLayer, patchLayer, sameText, withText, withTextProps } from './lib/textLayer'
 import { applySelection, selectableIds, type SelectMode } from './lib/selection'
 import { arrangeLayers, canGroup, canUngroup, cleanGroups, effectiveProject, groupLayers, groupMembers, moveGroupTo, moveLayersTo, ungroupLayers, type ArrangeOp } from './lib/groups'
 import { useHistory } from './lib/history'
@@ -630,10 +631,31 @@ export default function App() {
         preview((p) => cleanGroups({ ...p, layers: p.layers.filter((l) => l.id !== te.id) }))
         record(te.base)
       }
-    } else if (te.isNew || te.base.layers.find((l) => l.id === te.id)?.text?.content !== cur.text.content) {
+    } else if (te.isNew || !sameText(te.base.layers.find((l) => l.id === te.id)?.text, cur.text)) {
       record(te.base)
     }
   }, [project, preview, record])
+
+  /** Applies a formatting shortcut to the text layers selected (or being typed in). False when there are none. */
+  const formatText = useCallback(
+    (shortcut: TextShortcut) => {
+      const targets = rawSelected.filter((l) => l.text)
+      if (!targets.length) return false
+      const patchFor = textShortcutPatch(shortcut, targets.map((l) => l.text!))
+      if (!targets.some((l) => patchFor(l.text!))) return true
+      const patch = mapSelected((l) => {
+        const change = l.text && patchFor(l.text)
+        if (!change) return null
+        const { text, canvas, w, h } = withTextProps(l, change)
+        return { text, canvas, w, h }
+      })
+      // While typing, the change is part of the edit's single undo step (recorded when it ends).
+      if (textEdit.current) preview(patch)
+      else commit(patch)
+      return true
+    },
+    [rawSelected, mapSelected, preview, commit],
+  )
 
   const modalOpen = showNew || importFiles !== null || discard !== null
 
@@ -738,6 +760,13 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target
+      // Formatting shortcuts also work while typing on the canvas, but not in other fields or behind a dialog.
+      const formatting = modalOpen ? null : textShortcut(e)
+      const inOtherField = t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.closest('.text-editor')
+      if (formatting && !inOtherField && formatText(formatting)) {
+        e.preventDefault()
+        return
+      }
       // Leave text fields to their native editing (including native undo).
       if (t instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return
       if (modalOpen) return
@@ -787,7 +816,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [modalOpen, saveFile, openProject, undo, redo, hasSelection, deleteSelected, selectAll, copySelection, cutSelection, startShapeTool, startTextTool, chooseTool])
+  }, [modalOpen, saveFile, openProject, undo, redo, hasSelection, deleteSelected, selectAll, copySelection, cutSelection, startShapeTool, startTextTool, chooseTool, formatText])
 
   // The browser's own context menu never shows anywhere in the app.
   useEffect(() => {

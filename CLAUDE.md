@@ -29,7 +29,7 @@ Browser-based texture editor for PSX-style (low-res) textures. React 19 + TypeSc
 - "Keep proportions" is app state per layer kind (on for image/uv, off for text), shared by the panel and canvas handles (Shift inverts it while dragging).
 - Selection/highlight color is the single CSS variable `--select` (amber) in `index.css`; `--accent` (blue) is for primary actions. Use `--select` for anything selected/hovered.
 - Text selection is disabled app-wide (`user-select: none`) except in inputs/textareas. Global key handlers must ignore events from `INPUT/TEXTAREA/SELECT`.
-- Shortcuts: ⌘/Ctrl+Z undo, ⇧⌘Z / Ctrl+Y redo, Backspace/Delete remove layer, `T` text tool, `1`–`4` Toolbox tools (Select/Pencil/Fill/Eraser; number = dropdown order); right-button drag with Pencil/Eraser quick-erases at the pencil width; Shift while drawing = straight line (from the stroke start, or from the last stroke's end on a Shift+click), `/` focus selected layer, `0` fit, `+/-` zoom, Space-drag or middle-drag pans.
+- Shortcuts: ⌘/Ctrl+Z undo, ⇧⌘Z / Ctrl+Y redo, Backspace/Delete remove layer, `T` text tool, `1`–`4` Toolbox tools (Select/Pencil/Fill/Eraser; number = dropdown order); right-button drag with Pencil/Eraser quick-erases at the pencil width; Shift while drawing = straight line (from the stroke start, or from the last stroke's end on a Shift+click), text formatting (selected text layers, also while typing; `lib/textShortcuts.ts`): ⌘/Ctrl+B bold, +I italic, +Shift+L/E/R/J align, +Shift+>/< size; `/` focus selected layer, `0` fit, `+/-` zoom, Space-drag or middle-drag pans.
 - Theme (light/dark/auto) lives in `lib/theme.ts`, CSS variables in `index.css`.
 
 ## Testing

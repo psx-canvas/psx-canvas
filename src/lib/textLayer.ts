@@ -181,6 +181,10 @@ function relayout(l: Layer, text: TextData): Layer {
   return { ...l, text, canvas, w: canvas.width, h: canvas.height }
 }
 
+/** Whether two versions of a layer's text have the same content and settings. */
+export const sameText = (a: TextData | undefined, b: TextData) =>
+  !!a && (Object.keys(b) as (keyof TextData)[]).every((k) => a[k] === b[k])
+
 /** Returns the layer with new text content, re-laid out in its box. */
 export function withText(l: Layer, content: string): Layer {
   return l.text ? relayout(l, { ...l.text, content }) : l

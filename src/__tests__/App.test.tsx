@@ -576,6 +576,84 @@ describe('Text layers', () => {
     expect(ta).toHaveValue('t0+1')
     expect(document.querySelector('.zoom')!.textContent).toBe(zoom)
   })
+
+  const style = () => screen.getByRole('combobox', { name: 'Font style' })
+  const undo = () => userEvent.keyboard('{Control>}z{/Control}')
+  async function placed(text: string) {
+    const ta = await placeText(text)
+    fireEvent.blur(ta)
+    await waitFor(() => expect(editor()).toBeNull())
+  }
+
+  it('formatting shortcuts apply to the selected text layer, one undo step each', async () => {
+    render(<App />)
+    await placed('Hi')
+    await userEvent.keyboard('{Control>}b{/Control}{Meta>}i{/Meta}')
+    expect(style()).toHaveValue('bold-italic')
+    await userEvent.keyboard('{Control>}b{/Control}')
+    expect(style()).toHaveValue('italic')
+    await userEvent.keyboard('{Control>}{Shift>}e{/Shift}{/Control}')
+    expect(screen.getByRole('button', { name: 'Align center' })).toHaveAttribute('aria-pressed', 'true')
+    await undo()
+    expect(screen.getByRole('button', { name: 'Align left' })).toHaveAttribute('aria-pressed', 'true')
+    await undo()
+    expect(style()).toHaveValue('bold-italic')
+  })
+
+  it('shortcuts change the font size', async () => {
+    render(<App />)
+    await placed('Hi')
+    const size = () => screen.getByRole('textbox', { name: 'Size' })
+    fireEvent.keyDown(window, { key: '>', code: 'Period', ctrlKey: true, shiftKey: true })
+    expect(size()).toHaveValue('17')
+    fireEvent.keyDown(window, { key: '<', code: 'Comma', ctrlKey: true, shiftKey: true })
+    fireEvent.keyDown(window, { key: '<', code: 'Comma', ctrlKey: true, shiftKey: true })
+    expect(size()).toHaveValue('15')
+  })
+
+  it('a shortcut that changes nothing adds no undo step', async () => {
+    render(<App />)
+    await placed('Hi')
+    await userEvent.keyboard('{Control>}{Shift>}l{/Shift}{/Control}')
+    await undo()
+    expect(layerRows()).toEqual([])
+  })
+
+  it('shortcuts work while typing and join the edit as one undo step', async () => {
+    render(<App />)
+    const ta = await placeText('Hi')
+    await userEvent.keyboard('{Control>}b{/Control}')
+    expect(ta).toHaveStyle({ fontWeight: '700' })
+    expect(ta).toHaveFocus()
+    await userEvent.type(ta, '!')
+    fireEvent.blur(ta)
+    await waitFor(() => expect(editor()).toBeNull())
+    expect(style()).toHaveValue('bold')
+    await undo()
+    expect(layerRows()).toEqual([])
+  })
+
+  it('formatting alone while editing existing text is undoable', async () => {
+    render(<App />)
+    await placed('Hi')
+    fireEvent.doubleClick(viewport(), { clientX: 41, clientY: 52 })
+    const ta = await waitFor(() => editor()!)
+    await waitFor(() => expect(ta).toHaveFocus())
+    await userEvent.keyboard('{Control>}i{/Control}')
+    fireEvent.blur(ta)
+    await waitFor(() => expect(editor()).toBeNull())
+    expect(style()).toHaveValue('italic')
+    await undo()
+    expect(style()).toHaveValue('regular')
+    expect(layerRows()).toEqual(['Hi'])
+  })
+
+  it('formatting shortcuts are ignored inside other inputs', async () => {
+    render(<App />)
+    await placed('Hi')
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Size' }), { key: 'b', ctrlKey: true })
+    expect(style()).toHaveValue('regular')
+  })
 })
 
 describe('View menu and theme', () => {
