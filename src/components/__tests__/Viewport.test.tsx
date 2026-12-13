@@ -79,6 +79,22 @@ describe('Viewport zoom', () => {
     expect(zoomText()).toBe('500%') // min(752/100, 552/100) = 5.52 → 5
   })
 
+  it('smooths the preview only when zoomed out', () => {
+    setup([])
+    const texture = document.querySelector('.texture')!
+    expect(texture).not.toHaveClass('smooth')
+    fireEvent.wheel(document.querySelector('.viewport')!, { deltaY: 100000, ctrlKey: true })
+    expect(texture).toHaveClass('smooth')
+    fireEvent.click(screen.getByRole('button', { name: '100%' }))
+    expect(texture).not.toHaveClass('smooth')
+  })
+
+  it('keeps the preview raw when zoomed out with smoothing turned off', () => {
+    setup([], { smoothZoomedOut: false })
+    fireEvent.wheel(document.querySelector('.viewport')!, { deltaY: 100000, ctrlKey: true })
+    expect(document.querySelector('.texture')).not.toHaveClass('smooth')
+  })
+
   it('zoom buttons, Fit and 100% work', () => {
     setup([])
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))

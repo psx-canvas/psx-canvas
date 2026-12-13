@@ -13,6 +13,7 @@ import { DistortOverlay } from './DistortOverlay'
 import { FULL_QUAD, type Quad } from '../lib/distort'
 import { effectRect, type SkewAngles } from '../lib/skew'
 import { withSkew, type CropRect, type Effect } from '../lib/effects'
+import { smoothPreview } from '../lib/previewScaling'
 import { RULER_SIZE, Rulers } from './Rulers'
 import { ShapeIcon } from './ShapeIcon'
 import { TextEditor } from './TextEditor'
@@ -132,6 +133,8 @@ interface Props {
   onDistortEnd?: (apply: boolean) => void
   showRulers: boolean
   showGrid: boolean
+  /** Average texels in the preview when zoomed out, instead of showing the raw nearest-neighbour look. */
+  smoothZoomedOut?: boolean
   theme: string
 }
 
@@ -238,7 +241,7 @@ function GradientHandles({ layer, view, toTexture, onDragStart, onDragLayer, onD
   )
 }
 
-export function Viewport({ project, hideOutline, showGradient = false, selectedIds, keepProportions, editingId, textTool, onPlaceText, shapeTool = null, onShapeStart, pencilTool = false, eraserTool = false, eraseSize = 1, bucketTool = false, onBucketFill, onPencilStart, onPencilMove, toolbox, onEditText, onTextChange, onTextEnd, selectAllOnEdit, onSelect, onExpandGroup, onSelectProject, projectSelected, keepProjectProportions = true, onResizeProject, onContextMenu, onDragStart, onDragLayer, onDragEnd, cropEdit = null, onCropChange, onCropEnd, skewEdit = null, onSkewChange, onSkewEnd, distortEdit = null, onDistortChange, onDistortEnd, showRulers, showGrid, theme }: Props) {
+export function Viewport({ project, hideOutline, showGradient = false, selectedIds, keepProportions, editingId, textTool, onPlaceText, shapeTool = null, onShapeStart, pencilTool = false, eraserTool = false, eraseSize = 1, bucketTool = false, onBucketFill, onPencilStart, onPencilMove, toolbox, onEditText, onTextChange, onTextEnd, selectAllOnEdit, onSelect, onExpandGroup, onSelectProject, projectSelected, keepProjectProportions = true, onResizeProject, onContextMenu, onDragStart, onDragLayer, onDragEnd, cropEdit = null, onCropChange, onCropEnd, skewEdit = null, onSkewChange, onSkewEnd, distortEdit = null, onDistortChange, onDistortEnd, showRulers, showGrid, smoothZoomedOut = true, theme }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 })
@@ -334,12 +337,14 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, size.w, size.h)
     ctx.setTransform(view.zoom, 0, 0, view.zoom, view.x, view.y)
-    ctx.imageSmoothingEnabled = false
+    // This canvas is sized in CSS px, so it shrinks layers below 100% whatever the screen density.
+    ctx.imageSmoothingEnabled = smoothZoomedOut && smoothPreview(view.zoom)
+    ctx.imageSmoothingQuality = 'high'
     for (const l of paintOrder(project.layers, cropEdit?.id ?? skewEdit?.id ?? distortEdit?.id)) {
       if (!l.visible || l.id === editingId || layerIntersectsRect(l, 0, 0, project.width, project.height)) continue
       drawLayer(ctx, shownLayer(l, cropEdit?.id, skewEdit, distortEdit?.id), resizeSnap?.id === l.id ? resizeSnap.snap : undefined)
     }
-  }, [project.width, project.height, project.layers, editingId, resizeSnap, view, size, cropEdit?.id, skewEdit, distortEdit?.id])
+  }, [project.width, project.height, project.layers, editingId, resizeSnap, view, size, cropEdit?.id, skewEdit, distortEdit?.id, smoothZoomedOut])
 
   // Track the viewport size so the rulers can match it.
   useLayoutEffect(() => {
@@ -841,7 +846,7 @@ export function Viewport({ project, hideOutline, showGradient = false, selectedI
           />
           <canvas
             ref={canvasRef}
-            className="texture"
+            className={smoothZoomedOut && smoothPreview(view.zoom, window.devicePixelRatio) ? 'texture smooth' : 'texture'}
             width={project.width}
             height={project.height}
             style={{

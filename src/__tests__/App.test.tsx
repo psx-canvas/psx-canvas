@@ -667,6 +667,17 @@ describe('View menu and theme', () => {
     expect(screen.getByRole('menuitemcheckbox', { name: /Pixel Grid/ })).toHaveAttribute('aria-checked', 'true')
   })
 
+  it('toggles smoothing of the zoomed-out preview', async () => {
+    render(<App />)
+    const texture = document.querySelector('.texture')!
+    fireEvent.wheel(document.querySelector('.viewport')!, { deltaY: 100000, ctrlKey: true })
+    expect(texture).toHaveClass('smooth')
+    await menu('View', /Smooth Preview/)
+    expect(texture).not.toHaveClass('smooth')
+    await menu('View', /Smooth Preview/)
+    expect(texture).toHaveClass('smooth')
+  })
+
   it('theme options apply and persist', async () => {
     render(<App />)
     await menu('View', /Theme: Light/)

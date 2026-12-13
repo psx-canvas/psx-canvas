@@ -176,6 +176,8 @@ kbd { color: var(--muted); font: inherit; }
   background-image:
     conic-gradient(#d0d0d0 25%, transparent 0 50%, #d0d0d0 0 75%, transparent 0);
 }
+/* zoomed out: average texels instead of skipping them (see lib/previewScaling.ts) */
+.texture.smooth { image-rendering: auto; }
 .pixel-grid {
   position: absolute; pointer-events: none; mix-blend-mode: difference;
   background-image:

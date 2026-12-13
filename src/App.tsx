@@ -82,6 +82,7 @@ export default function App() {
   // Keep-proportions is remembered per layer kind: on for images, off for text (its box is free-form).
   const [keepByKind, setKeepByKind] = useState<Record<LayerKind, boolean>>({ image: true, uv: true, text: false, shape: false, drawing: true })
   const [showGrid, setShowGrid] = useState(true)
+  const [smoothZoomedOut, setSmoothZoomedOut] = useState(true)
   const [importFiles, setImportFiles] = useState<File[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const openInput = useRef<HTMLInputElement>(null)
@@ -965,13 +966,14 @@ export default function App() {
         items: [
           { label: 'Rulers', checked: showRulers, onSelect: () => setShowRulers((v) => !v) },
           { label: 'Pixel Grid', checked: showGrid, onSelect: () => setShowGrid((v) => !v) },
+          { label: 'Smooth Preview', checked: smoothZoomedOut, onSelect: () => setSmoothZoomedOut((v) => !v) },
           { label: 'Theme: Auto (System)', separator: true, checked: themePref === 'auto', onSelect: () => setTheme('auto') },
           { label: 'Theme: Light', checked: themePref === 'light', onSelect: () => setTheme('light') },
           { label: 'Theme: Dark', checked: themePref === 'dark', onSelect: () => setTheme('dark') },
         ],
       },
     ],
-    [canArrange, allHidden, allLocked, groupable, ungroupable, arrangeSelected, toggleSelected, groupSelected, ungroupSelected, showRulers, showGrid, themePref, setTheme, canUndo, canRedo, undo, redo, selection.length, hasSelection, deleteSelected, selectAll, view.layers, copySelection, cutSelection, pasteClipboard, hasClipboard, startShapeTool, startTextTool, chooseTool, selectProject, unlessUnsaved, openProject, saveFile],
+    [canArrange, allHidden, allLocked, groupable, ungroupable, arrangeSelected, toggleSelected, groupSelected, ungroupSelected, showRulers, showGrid, smoothZoomedOut, themePref, setTheme, canUndo, canRedo, undo, redo, selection.length, hasSelection, deleteSelected, selectAll, view.layers, copySelection, cutSelection, pasteClipboard, hasClipboard, startShapeTool, startTextTool, chooseTool, selectProject, unlessUnsaved, openProject, saveFile],
   )
 
   const addLayers = async (files: File[], load: typeof loadUVLayer, select = false) => {
@@ -1118,7 +1120,7 @@ export default function App() {
           onContextMenu={(x, y, id) => openContextMenu(x, y, id, null)}
           onGroupContextMenu={groupContextMenu}
         />
-        <Viewport hideOutline={outlineHidden} showGradient={gradientEditing} project={view} selectedIds={selection} keepProportions={keepProportions} editingId={editingId} textTool={textTool} shapeTool={shapeTool} onShapeStart={placeShape} pencilTool={tool === 'pencil' || tool === 'eraser'} eraserTool={tool === 'eraser'} bucketTool={tool === 'bucket'} onBucketFill={bucketFill} eraseSize={tool === 'eraser' ? eraser.size : pencil.width} onPencilStart={pencilStart} onPencilMove={pencilMove} toolbox={<Toolbox tool={tool} onToolChange={chooseTool} pencil={pencil} onPencilChange={changePencil} eraser={eraser} onEraserChange={changeEraser} />} selectAllOnEdit={selectAllOnEdit} onPlaceText={placeText} onEditText={editText} onTextChange={changeText} onTextEnd={endTextEdit} onSelect={select} onExpandGroup={expandGroup} onSelectProject={selectProject} projectSelected={projectSel && !hasSelection} keepProjectProportions={keepProject} onResizeProject={resizeProjectLive} onContextMenu={openContextMenu} onDragStart={onDragStart} onDragLayer={onDragLayer} onDragEnd={onDragEnd} skewEdit={skewEdit} onSkewChange={(k) => setSkewEdit((s) => s && { ...s, ...k })} onSkewEnd={endSkew} distortEdit={distortEdit} onDistortChange={(points) => setDistortEdit((d) => d && { ...d, points })} onDistortEnd={endDistort} cropEdit={cropEdit} onCropChange={(rect) => setCropEdit((c) => c && { ...c, rect })} onCropEnd={() => endCrop(true)} showRulers={showRulers} showGrid={showGrid} theme={resolvedTheme} />
+        <Viewport hideOutline={outlineHidden} showGradient={gradientEditing} project={view} selectedIds={selection} keepProportions={keepProportions} editingId={editingId} textTool={textTool} shapeTool={shapeTool} onShapeStart={placeShape} pencilTool={tool === 'pencil' || tool === 'eraser'} eraserTool={tool === 'eraser'} bucketTool={tool === 'bucket'} onBucketFill={bucketFill} eraseSize={tool === 'eraser' ? eraser.size : pencil.width} onPencilStart={pencilStart} onPencilMove={pencilMove} toolbox={<Toolbox tool={tool} onToolChange={chooseTool} pencil={pencil} onPencilChange={changePencil} eraser={eraser} onEraserChange={changeEraser} />} selectAllOnEdit={selectAllOnEdit} onPlaceText={placeText} onEditText={editText} onTextChange={changeText} onTextEnd={endTextEdit} onSelect={select} onExpandGroup={expandGroup} onSelectProject={selectProject} projectSelected={projectSel && !hasSelection} keepProjectProportions={keepProject} onResizeProject={resizeProjectLive} onContextMenu={openContextMenu} onDragStart={onDragStart} onDragLayer={onDragLayer} onDragEnd={onDragEnd} skewEdit={skewEdit} onSkewChange={(k) => setSkewEdit((s) => s && { ...s, ...k })} onSkewEnd={endSkew} distortEdit={distortEdit} onDistortChange={(points) => setDistortEdit((d) => d && { ...d, points })} onDistortEnd={endDistort} cropEdit={cropEdit} onCropChange={(rect) => setCropEdit((c) => c && { ...c, rect })} onCropEnd={() => endCrop(true)} showRulers={showRulers} showGrid={showGrid} smoothZoomedOut={smoothZoomedOut} theme={resolvedTheme} />
         {projectSel && !hasSelection && (
           <ProjectPanel project={project} linked={keepProject} onLinkedChange={setKeepProject}
             onChange={projectChange} onPreview={projectPreview}
