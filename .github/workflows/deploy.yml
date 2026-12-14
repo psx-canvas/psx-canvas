@@ -50,7 +50,8 @@ jobs:
       - name: Replace the published files
         working-directory: site
         run: |
-          rsync -a --delete --exclude .git --exclude README.md ../dist/ ./
+          # Compare contents: size and time alone can miss a new index.html (only its asset hashes differ).
+          rsync -a --checksum --delete --exclude .git --exclude README.md ../dist/ ./
           touch .nojekyll
           git add -A
           if git diff --cached --quiet; then exit 0; fi
